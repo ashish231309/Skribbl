@@ -1,10 +1,13 @@
-// Draw & Guess — entry screen, lobby shell with ready-up and host start
+// skribbl.io clone — homepage (logo, avatar customizer, Play/Create), settings modal, lobby
 import { useEffect, useMemo, useState } from "react";
 import { socket } from "./socket";
+
+type Avatar = [number, number, number, number]; // [color, eyes, mouth, special]
 
 interface PlayerInfo {
   id: string;
   name: string;
+  avatar: Avatar;
   score: number;
   isHost: boolean;
   isReady: boolean;
@@ -40,29 +43,80 @@ const DEFAULT_SETTINGS: Settings = {
   hints: 2,
 };
 
-const SETTING_FIELDS: {
-  key: keyof Settings;
-  label: string;
-  min: number;
-  max: number;
-}[] = [
-  { key: "maxPlayers", label: "Players", min: 2, max: 20 },
-  { key: "rounds", label: "Rounds", min: 2, max: 10 },
-  { key: "drawTime", label: "Draw time (s)", min: 15, max: 240 },
-  { key: "wordCount", label: "Words", min: 1, max: 5 },
-  { key: "hints", label: "Hints", min: 0, max: 5 },
+const DRAW_TIME_OPTIONS = [
+  15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 210, 240,
 ];
 
-const SWATCH_COLORS = [
-  "#000000", "#ffffff", "#ef4444", "#f97316", "#f59e0b",
-  "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899", "#78350f",
+const LANGUAGES: [string, string][] = [
+  ["0", "English"], ["1", "German"], ["2", "Bulgarian"], ["3", "Czech"],
+  ["4", "Danish"], ["5", "Dutch"], ["6", "Finnish"], ["7", "French"],
+  ["8", "Estonian"], ["9", "Greek"], ["10", "Hebrew"], ["11", "Hungarian"],
+  ["12", "Italian"], ["13", "Japanese"], ["14", "Korean"], ["15", "Latvian"],
+  ["16", "Macedonian"], ["17", "Norwegian"], ["18", "Portuguese"],
+  ["19", "Polish"], ["20", "Romanian"], ["21", "Russian"], ["22", "Serbian"],
+  ["23", "Slovakian"], ["24", "Spanish"], ["25", "Swedish"], ["26", "Tagalog"],
+  ["27", "Turkish"],
 ];
+
+const range = (a: number, b: number) =>
+  Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+const SETTINGS_FIELDS: {
+  key: keyof Settings;
+  label: string;
+  icon: string;
+  options: number[];
+}[] = [
+  { key: "maxPlayers", label: "Players", icon: "setting_1", options: range(2, 20) },
+  { key: "rounds", label: "Rounds", icon: "setting_3", options: range(2, 10) },
+  { key: "drawTime", label: "Drawtime", icon: "setting_2", options: DRAW_TIME_OPTIONS },
+  { key: "wordCount", label: "Word Count", icon: "setting_4", options: range(1, 5) },
+  { key: "hints", label: "Hints", icon: "setting_5", options: range(0, 5) },
+];
+
+const TUTORIAL_STEPS = [1, 2, 3, 4, 5];
+
+const randomAvatar = (): Avatar => [
+  Math.floor(Math.random() * 100),
+  Math.floor(Math.random() * 100),
+  Math.floor(Math.random() * 100),
+  -1,
+];
+
+// sprite position for a10x10 atlas cell
+const cellPos = (i: number) =>
+  `${((i % 10) * 100) / 9}% ${((Math.floor(i / 10)) * 100) / 9}%`;
+
+function Avatar({ data, owner }: { data: Avatar; owner?: boolean }) {
+  return (
+    <div className="avatar">
+      <div className="color" style={{ backgroundPosition: cellPos(data[0]) }} />
+      <div className="eyes" style={{ backgroundPosition: cellPos(data[1]) }} />
+      <div className="mouth" style={{ backgroundPosition: cellPos(data[2]) }} />
+      {data[3] >= 0 && (
+        <div className="special" style={{ backgroundPosition: cellPos(data[3]) }} />
+      )}
+      {owner && <div className="owner" />}
+    </div>
+  );
+}
+
+const SHOWCASE: Avatar[] = Array.from({ length: 8 }, (_, i) => [
+  (i * 12) % 100,
+  (i * 7 + 3) % 100,
+  (i * 5 + 10) % 100,
+  -1,
+]);
 
 function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
+  const [lang, setLang] = useState("0");
   const [code, setCode] = useState("");
+  const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [step, setStep] = useState(0);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
   const [roomSettings, setRoomSettings] = useState<Settings | null>(null);
@@ -107,23 +161,34 @@ function App() {
     }
   };
 
-  const createRoom = () => {
+  const createRoom = (withSettings: Settings) => {
     setError("");
-    socket.emit("create_room", { hostName: name, settings }, handleAck);
+    socket.emit(
+      "create_room",
+      { hostName: name, settings: withSettings, avatar },
+      handleAck,
+    );
   };
 
   const joinRoom = () => {
     setError("");
     socket.emit(
       "join_room",
-      { roomId: code.trim().toUpperCase(), playerName: name },
+      { roomId: code.trim().toUpperCase(), playerName: name, avatar },
       handleAck,
     );
   };
 
   const updateSetting =
-    (key: keyof Settings) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    (key: keyof Settings) => (e: React.ChangeEvent<HTMLSelectElement>) =>
       setSettings((s) => ({ ...s, [key]: Number(e.target.value) }));
+
+  const cycleLayer = (layer: number, dir: number) =>
+    setAvatar((a) => {
+      const n: Avatar = [...a];
+      n[layer] = (((n[layer] + dir) % 100) + 100) % 100;
+      return n;
+    });
 
   const me = players.find((p) => p.id === selfId);
   const isHost = me?.isHost ?? false;
@@ -155,84 +220,287 @@ function App() {
 
   if (!connected) {
     return (
-      <div className="bg">
-        <main className="entry-panel">
-          <h1 className="logo">
-            Draw <span className="amp">&amp;</span> Guess
-          </h1>
-          <p className="connecting">Connecting...</p>
-        </main>
+      <div id="home" className="loading">
+        <div className="logo-big">
+          <img src="/img/logo.gif" alt="skribbl.io" />
+        </div>
+        <p className="connecting">Connecting...</p>
       </div>
     );
   }
 
   if (!roomId) {
     return (
-      <div className="bg">
-        <main className="entry-panel">
-          <h1 className="logo">
-            Draw <span className="amp">&amp;</span> Guess
-          </h1>
-          <input
-            className="field"
-            placeholder="Your name"
-            value={name}
-            maxLength={20}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <div className="settings">
-            {SETTING_FIELDS.map(({ key, label, min, max }) => (
-              <label key={key}>
-                {label}
+      <>
+        <div id="home">
+          <div className="logo-big">
+            <img src="/img/logo.gif" alt="skribbl.io" />
+            <div className="avatar-container">
+              {SHOWCASE.map((a, i) => (
+                <Avatar key={i} data={a} />
+              ))}
+            </div>
+          </div>
+          <div className="panels">
+            <div className="panel">
+              <div className="container-name-lang">
                 <input
-                  type="number"
-                  min={min}
-                  max={max}
-                  value={settings[key]}
-                  onChange={updateSetting(key)}
+                  className="input-name"
+                  type="text"
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder="Enter your name"
+                  maxLength={21}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                 />
-              </label>
-            ))}
+                <select value={lang} onChange={(e) => setLang(e.target.value)}>
+                  {LANGUAGES.map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="avatar-customizer">
+                <div className="arrows left">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="arrow"
+                      onClick={() => cycleLayer(i, -1)}
+                    />
+                  ))}
+                </div>
+                <div className="container">
+                  <Avatar data={avatar} />
+                </div>
+                <div className="arrows right">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="arrow"
+                      onClick={() => cycleLayer(i, 1)}
+                    />
+                  ))}
+                </div>
+                <div
+                  className="randomize"
+                  title="Randomize your Avatar!"
+                  onClick={() => setAvatar(randomAvatar())}
+                />
+              </div>
+              <button
+                className="button-play"
+                disabled={!name.trim()}
+                onClick={() => createRoom(DEFAULT_SETTINGS)}
+              >
+                <span>Play!</span>
+              </button>
+              <button
+                className="button-create"
+                disabled={!name.trim()}
+                onClick={() => setShowSettings(true)}
+              >
+                <span>Create Private Room</span>
+              </button>
+              <div className="join-room">
+                <input
+                  type="text"
+                  placeholder="Room code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                />
+                <button
+                  className="button-join"
+                  disabled={!name.trim() || code.trim().length < 6}
+                  onClick={joinRoom}
+                >
+                  Join
+                </button>
+              </div>
+              {error && <p className="error">{error}</p>}
+            </div>
           </div>
-          <button
-            className="btn btn-primary"
-            onClick={createRoom}
-            disabled={!name.trim()}
-          >
-            Create room
-          </button>
-          <div className="divider">or join an existing room</div>
-          <div className="join-row">
-            <input
-              className="field"
-              placeholder="Room code"
-              value={code}
-              maxLength={6}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-            />
-            <button
-              className="btn btn-blue"
-              onClick={joinRoom}
-              disabled={!name.trim() || code.trim().length < 6}
-            >
-              Join
-            </button>
+
+          <div className="bottom">
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              <polygon points="0,0 1,1 0,1" />
+            </svg>
+            <div className="footer">
+              <div className="section-container">
+                <div className="section panel">
+                  <img className="icon" src="/img/about.gif" alt="" />
+                  <h2>About</h2>
+                  <b>skribbl.io </b>
+                  <span>
+                    is a free online multiplayer drawing and guessing pictionary
+                    game.
+                  </span>
+                  <br />
+                  <br />
+                  <span>
+                    A normal game consists of a few rounds, where every round a
+                    player has to draw their chosen word and others have to guess
+                    it to gain points!
+                  </span>
+                  <br />
+                  <br />
+                  <span>
+                    The person with the most points at the end of the game, will
+                    then be crowned as the winner!
+                  </span>
+                  <br />
+                  <span>Have fun!</span>
+                </div>
+                <div className="section panel">
+                  <img className="icon" src="/img/news.gif" alt="" />
+                  <h2>News</h2>
+                  <div className="news">
+                    <div className="head">
+                      <div className="title">Fresh paint</div>
+                      <div className="date">9th November 2022</div>
+                    </div>
+                    <div className="news-content">
+                      Hello!
+                      <ul>
+                        <li>Redesign of the page</li>
+                        <li>Mobile support</li>
+                        <li>
+                          Reworked toolbar
+                          <ul>
+                            <li>Undo button</li>
+                            <li>More colors</li>
+                            <li>Left- and rightclick to select colors and draw</li>
+                          </ul>
+                        </li>
+                        <li>
+                          Better player interactions/moderation
+                          <ul>
+                            <li>Ability to kick and ban any player as a room owner</li>
+                            <li>Votekick, Mute and Report naughty players</li>
+                          </ul>
+                        </li>
+                        <li>Invite your friends to public rooms</li>
+                        <li>
+                          More room settings
+                          <ul>
+                            <li>Increased player count in custom rooms to 20</li>
+                            <li>Set the amount of Words to choose from (1-5)</li>
+                            <li>Set the amount of Hints or disable them completely</li>
+                          </ul>
+                        </li>
+                        <li>A dozen new avatar options :)</li>
+                      </ul>
+                      <br />
+                      Hope you enjoy it!
+                      <br />
+                      Please let me know if you find any bugs, or if you have any
+                      suggestions!
+                      <br />
+                      <br />
+                      <span>
+                        Thanks! <b>- Mel</b>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="section panel">
+                  <img className="icon" src="/img/how.gif" alt="" />
+                  <h2>How to play</h2>
+                  <div className="pages">
+                    <div className="page active">
+                      <img
+                        src={`/img/tutorial/step${TUTORIAL_STEPS[step]}.gif`}
+                        alt={`How to play step ${step + 1}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="navigation">
+                    <div
+                      className="nav-arrow"
+                      onClick={() => setStep((s) => (s + 4) % 5)}
+                    />
+                    <span className="nav-count">
+                      {step + 1} / {TUTORIAL_STEPS.length}
+                    </span>
+                    <div
+                      className="nav-arrow right"
+                      onClick={() => setStep((s) => (s + 1) % 5)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          {error && <p className="error">{error}</p>}
-        </main>
-      </div>
+        </div>
+
+        {showSettings && (
+          <div id="modal" className="open">
+            <div className="modal-wrapper">
+              <div className="modal-container">
+                <div className="modal-title">
+                  <div className="text">Create Private Room</div>
+                  <div className="close" onClick={() => setShowSettings(false)}>
+                    &times;
+                  </div>
+                </div>
+                <div className="modal-content">
+                  <div className="settings-grid">
+                    {SETTINGS_FIELDS.map((f) => (
+                      <div className="setting" key={f.key}>
+                        <div className="key">
+                          <img src={`/img/${f.icon}.gif`} alt="" />
+                          <span>{f.label}</span>
+                        </div>
+                        <div className="value">
+                          <select
+                            value={settings[f.key]}
+                            onChange={updateSetting(f.key)}
+                          >
+                            {f.options.map((o) => (
+                              <option key={o} value={o}>
+                                {o}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    className="button-play modal-create"
+                    onClick={() => {
+                      setShowSettings(false);
+                      createRoom(settings);
+                    }}
+                  >
+                    <span>Create!</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
   if (started) {
     return (
-      <div className="bg">
-        <main className="entry-panel">
-          <h2 className="starting">Game starting...</h2>
-          <p className="connecting">
-            Rounds, drawing and guessing arrive in the next updates.
-          </p>
-        </main>
+      <div id="home" className="loading">
+        <div className="logo-big">
+          <img src="/img/logo.gif" alt="skribbl.io" />
+        </div>
+        <div className="panels">
+          <div className="panel">
+            <p className="connecting">
+              Game starting... rounds, drawing and guessing arrive in the next
+              updates.
+            </p>
+          </div>
+        </div>
       </div>
     );
   }
@@ -240,13 +508,11 @@ function App() {
   return (
     <div className="game">
       <header className="topbar">
-        <span className="logo-mini">
-          Draw <span className="amp">&amp;</span> Guess
-        </span>
+        <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
         <span className="room-badge">Room {roomId}</span>
         <span className="chips">{settingsChips}</span>
         <button
-          className="btn btn-ghost"
+          className="button-leave"
           onClick={() => window.location.reload()}
         >
           Leave
@@ -259,9 +525,10 @@ function App() {
           <ul className="players">
             {players.map((p) => (
               <li key={p.id} className={p.id === selfId ? "me" : ""}>
-                <span className="avatar">{p.name.charAt(0).toUpperCase()}</span>
+                <div className="player-avatar">
+                  <Avatar data={p.avatar} owner={p.isHost} />
+                </div>
                 <span className="pname">{p.name}</span>
-                {p.isHost && <span className="host-star" title="Host">★</span>}
                 <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
                   {p.isReady ? "✓ ready" : "not ready"}
                 </span>
@@ -270,23 +537,25 @@ function App() {
           </ul>
           <div className="lobby-actions">
             <button
-              className={`btn ${me?.isReady ? "btn-green" : "btn-orange"}`}
+              className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
               onClick={toggleReady}
             >
               {me?.isReady ? "Ready ✓" : "Ready up"}
             </button>
             {isHost && (
               <button
-                className="btn btn-blue"
+                className="button-play button-start"
                 onClick={startGame}
                 disabled={!allReady}
               >
-                Start game
+                Start!
               </button>
             )}
             {!isHost && (
               <p className="hint">
-                {allReady ? "Waiting for the host to start..." : "Waiting for players to ready up"}
+                {allReady
+                  ? "Waiting for the host to start..."
+                  : "Waiting for players to ready up"}
               </p>
             )}
           </div>
@@ -297,7 +566,7 @@ function App() {
             <p className="board-title">Lobby</p>
             <p className="hint">
               {isHost
-                ? "You are the host — ready up and press Start game"
+                ? "You are the host — ready up and press Start!"
                 : "The game begins once everyone is ready"}
             </p>
           </div>
@@ -308,18 +577,21 @@ function App() {
           <div className="chat-log">
             <p className="hint">Guesses and chat will appear here.</p>
           </div>
-          <input className="field" placeholder="Chat coming soon" disabled />
+          <input
+            className="chat-input"
+            placeholder="Type your guess here..."
+            maxLength={100}
+            disabled
+          />
         </aside>
       </div>
 
       <footer className="toolbar">
-        {SWATCH_COLORS.map((c) => (
-          <span
-            key={c}
-            className="swatch"
-            style={{ background: c }}
-            title={c}
-          />
+        {[
+          "#000000", "#ffffff", "#ef4444", "#f97316", "#f59e0b",
+          "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899", "#78350f",
+        ].map((c) => (
+          <span key={c} className="swatch" style={{ background: c }} />
         ))}
         <span className="tool disabled">✏️</span>
         <span className="tool disabled">⌫</span>

@@ -34,8 +34,8 @@ export class Room {
     return this.players.size >= this.settings.maxPlayers;
   }
 
-  addPlayer(id: string, name: string): Player {
-    const player = new Player(id, name);
+  addPlayer(id: string, name: string, avatar?: number[]): Player {
+    const player = new Player(id, name, avatar);
     if (this.players.size ===0) player.isHost = true;
     this.players.set(id, player);
     return player;

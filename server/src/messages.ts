@@ -8,11 +8,13 @@ import { RoomSettings } from "./types";
 interface CreateRoomPayload {
   hostName: string;
   settings?: Partial<RoomSettings>;
+  avatar?: number[];
 }
 
 interface JoinRoomPayload {
   roomId: string;
   playerName: string;
+  avatar?: number[];
 }
 
 interface JoinAck {
@@ -75,7 +77,7 @@ export class MessageHandler {
     let id = generateRoomCode();
     while (this.rooms.has(id)) id = generateRoomCode();
     const room = new Room(id, settings);
-    const player = room.addPlayer(socket.id, name);
+    const player = room.addPlayer(socket.id, name, payload.avatar);
     this.rooms.set(id, room);
     this.membership.set(socket.id, id);
     socket.join(id);
@@ -121,7 +123,7 @@ export class MessageHandler {
       return;
     }
     this.leaveCurrentRoom(socket);
-    const player = room.addPlayer(socket.id, name);
+    const player = room.addPlayer(socket.id, name, payload.avatar);
     this.membership.set(socket.id, id);
     socket.join(id);
     socket.to(id).emit("player_joined", {
