@@ -794,6 +794,7 @@ select:disabled {
   align-items: center;
   justify-content: center;
   min-height: 320px;
+  overflow: hidden;
 }
 
 .board-placeholder {
@@ -850,20 +851,142 @@ select:disabled {
   border-radius: var(--BORDER_RADIUS);
 }
 
-.swatch {
-  width: 24px;
-  height: 24px;
+.game-canvas {
+  background: #fff;
+  width: min(100%, 800px);
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--BORDER_RADIUS);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.color-preview {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 2px solid rgba(0, 0, 0, 0.55);
+  border-radius: var(--BORDER_RADIUS);
+}
+
+.colors {
+  display: flex;
+  flex-direction: column;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--BORDER_RADIUS);
+  flex: 0 1 auto;
+}
+
+.colors .top,
+.colors .bottom {
+  display: flex;
+  height: 50%;
+}
+
+.colors .color {
+  position: relative;
+  box-sizing: border-box;
+  cursor: pointer;
+  flex: 1 1 auto;
+  height: 100%;
+  width: 22px;
+}
+
+.colors .color::after {
+  display: none;
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
   border-radius: 3px;
-  border: 2px solid rgba(0, 0, 0, 0.25);
-  opacity: 0.85;
 }
 
-.tool {
-  font-size: 1.1rem;
+.colors .top .color::after {
+  border: 3px solid rgba(0, 0, 0, 0.6);
 }
 
-.tool.disabled {
-  opacity: 0.35;
+.colors .bottom .color::after {
+  border: 3px solid rgba(255, 255, 255, 0.6);
+}
+
+.colors .color:hover::after,
+.colors .color.selected::after {
+  display: inline;
+}
+
+.sizes {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+}
+
+.size-preview {
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--BORDER_RADIUS);
+  margin: 0;
+}
+
+.size-preview:hover {
+  background: #e4e4e4;
+}
+
+.size-dot {
+  display: block;
+  background: #000;
+  border-radius: 50%;
+}
+
+.sizes .container {
+  display: none;
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--BORDER_RADIUS);
+  filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.3));
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  flex-direction: column;
+  background: #fff;
+}
+
+.sizes.open .container {
+  display: flex;
+}
+
+.size-option {
+  padding: 7px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: #fff;
+}
+
+.size-option:hover {
+  background: #e4e4e4;
+}
+
+.size-option.selected {
+  background: #c5c5c5;
+}
+
+.sizes .container .arrow {
+  order: 9;
+  position: relative;
+  width: 100%;
+  height: 10px;
+  background-color: #fff;
+  clip-path: polygon(50% 100%, 25% 0, 75% 0);
 }
 
 .error.floating {

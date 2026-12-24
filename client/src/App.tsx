@@ -1,5 +1,5 @@
-// skribbl.io clone — homepage (logo, avatar customizer, Play/Create), settings modal, lobby
-import { useEffect, useMemo, useState } from "react";
+// skribbl.io clone — homepage (logo, avatar customizer, Play/Create), settings modal, lobby, drawing
+import { useEffect, useMemo, useRef, useState } from "react";
 import { socket } from "./socket";
 
 type Avatar = [number, number, number, number]; // [color, eyes, mouth, special]
@@ -111,6 +111,37 @@ const SHOWCASE: Avatar[] = Array.from({ length: 8 }, (_, i) => [
   -1,
 ]);
 
+interface Stroke {
+  points: { x: number; y: number }[]; // normalized0..1 against the canvas
+  color: string;
+  size: number;
+  tool: "brush" | "eraser";
+}
+
+// brush palette and sizes copied from the original game (kt / et arrays)
+const PALETTE: [number, number, number][] = [
+  [255, 255, 255], [0, 0, 0], [193, 193, 193], [80, 80, 80],
+  [193, 19, 11], [116, 11, 7], [255, 113, 0], [194, 56, 0],
+  [255, 228, 0], [232, 162, 0], [0, 204, 0], [0, 70, 25],
+  [0, 255, 145], [0, 120, 93], [0, 178, 255], [0, 86, 158],
+  [35, 31, 211], [14, 8, 101], [163, 0, 186], [85, 0, 105],
+  [223, 105, 167], [135, 53, 84], [255, 172, 142], [204, 119, 77],
+  [160, 82, 45], [99, 48, 13],
+];
+
+const COLOR_NAMES = [
+  "White", "Black", "Light Gray", "Gray", "Red", "Dark Red", "Orange",
+  "Dark Orange", "Yellow", "Dark Yellow", "Green", "Dark Green", "Mint",
+  "Dark Mint", "Skyblue", "Dark Skyblue", "Seablue", "Dark Seablue",
+  "Purple", "Dark Purple", "Pink", "Dark Pink", "Beige", "Dark Beige",
+  "Brown", "Dark Brown",
+];
+
+const COLOR_TOP = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+const COLOR_BOTTOM = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25];
+const SIZES = [4, 10, 20, 32, 40];
+const colorRgb = (i: number) => `rgb(${PALETTE[i].join(",")})`;
+
 function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
@@ -123,6 +154,12 @@ function App() {
         .slice(0, 6) ?? "",
   );
   const [copied, setCopied] = useState(false);
+  const [colorIdx, setColorIdx] = useState(1); // default black
+  const [sizeIdx, setSizeIdx] = useState(1);
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const strokesRef = useRef<Stroke[]>([]);
+  const drawingRef = useRef(false);
   const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
@@ -236,6 +273,76 @@ function App() {
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const toPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) / rect.width,
+      y: (e.clientY - rect.top) / rect.height,
+    };
+  };
+
+  // points stay normalized so the sync layer can broadcast them as-is
+  const drawSegment = (stroke: Stroke, from: number, to: number) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const a = stroke.points[from];
+    const b = stroke.points[to];
+    ctx.strokeStyle = stroke.color;
+    ctx.lineWidth = stroke.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
+    ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
+    ctx.stroke();
+  };
+
+  // drawer-only gating arrives with the game state machine (feature 11)
+  const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!started) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture(e.pointerId);
+    drawingRef.current = true;
+    const stroke: Stroke = {
+      points: [toPoint(e)],
+      color: colorRgb(colorIdx),
+      size: SIZES[sizeIdx],
+      tool: "brush",
+    };
+    strokesRef.current.push(stroke);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = stroke.color;
+      const p = stroke.points[0];
+      ctx.beginPath();
+      ctx.arc(
+        p.x * canvas.width,
+        p.y * canvas.height,
+        stroke.size / 2,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+  };
+
+  const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const stroke = strokesRef.current[strokesRef.current.length - 1];
+    if (!stroke) return;
+    const pt = toPoint(e);
+    const prev = stroke.points[stroke.points.length - 1];
+    if (pt.x === prev.x && pt.y === prev.y) return;
+    stroke.points.push(pt);
+    drawSegment(stroke, stroke.points.length - 2, stroke.points.length - 1);
+  };
+
+  const endDraw = () => {
+    drawingRef.current = false;
   };
 
   const settingsChips = useMemo(() => {
@@ -520,24 +627,6 @@ function App() {
     );
   }
 
-  if (started) {
-    return (
-      <div id="home" className="loading">
-        <div className="logo-big">
-          <img src="/img/logo.gif" alt="skribbl.io" />
-        </div>
-        <div className="panels">
-          <div className="panel">
-            <p className="connecting">
-              Game starting... rounds, drawing and guessing arrive in the next
-              updates.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="game">
       <header className="topbar">
@@ -568,30 +657,32 @@ function App() {
               </li>
             ))}
           </ul>
-          <div className="lobby-actions">
-            <button
-              className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
-              onClick={toggleReady}
-            >
-              {me?.isReady ? "Ready ✓" : "Ready up"}
-            </button>
-            {isHost && (
+          {!started && (
+            <div className="lobby-actions">
               <button
-                className="button-play button-start"
-                onClick={startGame}
-                disabled={!allReady}
+                className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
+                onClick={toggleReady}
               >
-                Start!
+                {me?.isReady ? "Ready ✓" : "Ready up"}
               </button>
-            )}
-            {!isHost && (
-              <p className="hint">
-                {allReady
-                  ? "Waiting for the host to start..."
-                  : "Waiting for players to ready up"}
-              </p>
-            )}
-          </div>
+              {isHost && (
+                <button
+                  className="button-play button-start"
+                  onClick={startGame}
+                  disabled={!allReady}
+                >
+                  Start!
+                </button>
+              )}
+              {!isHost && (
+                <p className="hint">
+                  {allReady
+                    ? "Waiting for the host to start..."
+                    : "Waiting for players to ready up"}
+                </p>
+              )}
+            </div>
+          )}
           <div className="invite">
             <div className="invite-text">Invite your friends!</div>
             <div className="input-container">
@@ -612,14 +703,27 @@ function App() {
         </aside>
 
         <section className="board">
-          <div className="board-placeholder">
-            <p className="board-title">Lobby</p>
-            <p className="hint">
-              {isHost
-                ? "You are the host — ready up and press Start!"
-                : "The game begins once everyone is ready"}
-            </p>
-          </div>
+          {started ? (
+            <canvas
+              ref={canvasRef}
+              className="game-canvas"
+              width={800}
+              height={600}
+              onPointerDown={startDraw}
+              onPointerMove={moveDraw}
+              onPointerUp={endDraw}
+              onLostPointerCapture={endDraw}
+            />
+          ) : (
+            <div className="board-placeholder">
+              <p className="board-title">Lobby</p>
+              <p className="hint">
+                {isHost
+                  ? "You are the host — ready up and press Start!"
+                  : "The game begins once everyone is ready"}
+              </p>
+            </div>
+          )}
         </section>
 
         <aside className="panel chat-panel">
@@ -636,17 +740,76 @@ function App() {
         </aside>
       </div>
 
-      <footer className="toolbar">
-        {[
-          "#000000", "#ffffff", "#ef4444", "#f97316", "#f59e0b",
-          "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899", "#78350f",
-        ].map((c) => (
-          <span key={c} className="swatch" style={{ background: c }} />
-        ))}
-        <span className="tool disabled">✏️</span>
-        <span className="tool disabled">⌫</span>
-        <span className="tool disabled">🧹</span>
-      </footer>
+      {started && (
+        <footer className="toolbar">
+          <div
+            className="color-preview"
+            style={{ background: colorRgb(colorIdx) }}
+          />
+          <div className="colors" title="Pick a color!">
+            <div className="top">
+              {COLOR_TOP.map((i) => (
+                <div
+                  key={i}
+                  className={`color ${colorIdx === i ? "selected" : ""}`}
+                  style={{ background: colorRgb(i) }}
+                  title={COLOR_NAMES[i]}
+                  onClick={() => setColorIdx(i)}
+                />
+              ))}
+            </div>
+            <div className="bottom">
+              {COLOR_BOTTOM.map((i) => (
+                <div
+                  key={i}
+                  className={`color ${colorIdx === i ? "selected" : ""}`}
+                  style={{ background: colorRgb(i) }}
+                  title={COLOR_NAMES[i]}
+                  onClick={() => setColorIdx(i)}
+                />
+              ))}
+            </div>
+          </div>
+          <div className={`sizes ${sizesOpen ? "open" : ""}`}>
+            {sizesOpen && (
+              <div className="container">
+                {SIZES.map((s, i) => (
+                  <div
+                    key={s}
+                    className={`size-option ${sizeIdx === i ? "selected" : ""}`}
+                    onClick={() => {
+                      setSizeIdx(i);
+                      setSizesOpen(false);
+                    }}
+                  >
+                    <span
+                      className="size-dot"
+                      style={{
+                        width: Math.max(3, s / 2),
+                        height: Math.max(3, s / 2),
+                      }}
+                    />
+                  </div>
+                ))}
+                <div className="arrow" />
+              </div>
+            )}
+            <div
+              className="size-preview"
+              title="Click to change brush size!"
+              onClick={() => setSizesOpen((o) => !o)}
+            >
+              <span
+                className="size-dot"
+                style={{
+                  width: Math.max(3, SIZES[sizeIdx] / 2),
+                  height: Math.max(3, SIZES[sizeIdx] / 2),
+                }}
+              />
+            </div>
+          </div>
+        </footer>
+      )}
       {error && <p className="error floating">{error}</p>}
     </div>
   );
