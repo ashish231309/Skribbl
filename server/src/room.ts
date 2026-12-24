@@ -11,6 +11,17 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   hints:2,
 };
 
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // excludes0/O/1/I
+
+//6-character room code with unambiguous characters
+export function generateRoomCode(length =6): string {
+  let code = "";
+  for (let i =0; i < length; i++) {
+    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
 export class Room {
   readonly id: string;
   settings: RoomSettings;
