@@ -2,6 +2,7 @@
 import { Server, Socket } from "socket.io";
 import { Room, generateRoomCode } from "./room";
 import { Player } from "./player";
+import { validateSettings } from "./settings";
 import { RoomSettings } from "./types";
 
 interface CreateRoomPayload {
@@ -50,10 +51,15 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Enter a name" });
       return;
     }
+    const { settings, error } = validateSettings(payload?.settings);
+    if (error) {
+      ack?.({ ok: false, error });
+      return;
+    }
     this.leaveCurrentRoom(socket);
     let id = generateRoomCode();
     while (this.rooms.has(id)) id = generateRoomCode();
-    const room = new Room(id, payload?.settings ?? {});
+    const room = new Room(id, settings);
     const player = room.addPlayer(socket.id, name);
     this.rooms.set(id, room);
     this.membership.set(socket.id, id);

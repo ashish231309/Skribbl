@@ -1,15 +1,8 @@
 // Room: a match instance — its players, settings and Game
 import { Game } from "./game";
 import { Player } from "./player";
+import { DEFAULT_SETTINGS } from "./settings";
 import { RoomSettings } from "./types";
-
-export const DEFAULT_SETTINGS: RoomSettings = {
-  maxPlayers:8,
-  rounds:3,
-  drawTime:80,
-  wordCount:3,
-  hints:2,
-};
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // excludes0/O/1/I
 
@@ -28,9 +21,9 @@ export class Room {
   readonly players = new Map<string, Player>();
   game: Game | null = null;
 
-  constructor(id: string, overrides: Partial<RoomSettings> = {}) {
+  constructor(id: string, settings: RoomSettings = DEFAULT_SETTINGS) {
     this.id = id;
-    this.settings = { ...DEFAULT_SETTINGS, ...overrides };
+    this.settings = { ...settings };
   }
 
   get host(): Player | undefined {
