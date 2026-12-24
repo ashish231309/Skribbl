@@ -76,10 +76,13 @@ const SETTINGS_FIELDS: {
 
 const TUTORIAL_STEPS = [1, 2, 3, 4, 5];
 
+// filled cells per atlas: colors28, eyes57, mouths51 (from the original game code)
+const AVATAR_COUNTS = [28, 57, 51] as const;
+
 const randomAvatar = (): Avatar => [
-  Math.floor(Math.random() * 100),
-  Math.floor(Math.random() * 100),
-  Math.floor(Math.random() * 100),
+  Math.floor(Math.random() * AVATAR_COUNTS[0]),
+  Math.floor(Math.random() * AVATAR_COUNTS[1]),
+  Math.floor(Math.random() * AVATAR_COUNTS[2]),
   -1,
 ];
 
@@ -102,9 +105,9 @@ function Avatar({ data, owner }: { data: Avatar; owner?: boolean }) {
 }
 
 const SHOWCASE: Avatar[] = Array.from({ length: 8 }, (_, i) => [
-  (i * 12) % 100,
-  (i * 7 + 3) % 100,
-  (i * 5 + 10) % 100,
+  (i * 3) % AVATAR_COUNTS[0],
+  (i * 7) % AVATAR_COUNTS[1],
+  (i * 5) % AVATAR_COUNTS[2],
   -1,
 ]);
 
@@ -186,7 +189,8 @@ function App() {
   const cycleLayer = (layer: number, dir: number) =>
     setAvatar((a) => {
       const n: Avatar = [...a];
-      n[layer] = (((n[layer] + dir) % 100) + 100) % 100;
+      const max = AVATAR_COUNTS[layer];
+      n[layer] = (((n[layer] + dir) % max) + max) % max;
       return n;
     });
 

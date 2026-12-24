@@ -26,23 +26,27 @@ export class Player {
   }
 }
 
+// filled cells per atlas: colors28, eyes57, mouths51 (mirrors the original game)
+const AVATAR_LAYER_COUNTS = [28, 57, 51];
+
 // avatar = [color, eyes, mouth, special] indices into the10x10 sprite atlases
-// (special -1 = none); anything malformed falls back to a random face
+// (special -1 = none); anything out of range falls back to a random valid cell
 export function sanitizeAvatar(input?: unknown): number[] {
-  const rnd = () => Math.floor(Math.random() * 100);
+  const rndLayer = (count: number) => Math.floor(Math.random() * count);
   if (!Array.isArray(input) || input.length !== 4) {
-    return [rnd(), rnd(), rnd(), -1];
+    return [rndLayer(28), rndLayer(57), rndLayer(51), -1];
   }
-  const layer = (v: unknown, fallback: number) => {
+  const layer = (v: unknown, index: number) => {
     const n = Number(v);
-    return Number.isInteger(n) && n >= 0 && n <= 99 ? n : fallback;
+    const count = AVATAR_LAYER_COUNTS[index];
+    return Number.isInteger(n) && n >= 0 && n < count ? n : rndLayer(count);
   };
   const sp = Number(input[3]);
-  const special = Number.isInteger(sp) && sp >= -1 && sp <= 99 ? sp : -1;
+  const special = Number.isInteger(sp) && sp >= -1 && sp < 80 ? sp : -1;
   return [
-    layer(input[0], rnd()),
-    layer(input[1], rnd()),
-    layer(input[2], rnd()),
+    layer(input[0], 0),
+    layer(input[1], 1),
+    layer(input[2], 2),
     special,
   ];
 }
