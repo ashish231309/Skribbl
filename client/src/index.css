@@ -1501,3 +1501,92 @@ select:disabled {
 .board .overlay-content .result .button-play {
   margin-top: 0.8em;
 }
+
+/* feature12: chat — ported from the original #game-chat rules */
+:root {
+  --COLOR_CHAT_TEXT_BASE: #000;
+  --COLOR_CHAT_TEXT_GUESSED: #56ce27;
+  --COLOR_CHAT_TEXT_CLOSE: #e2cb00;
+  --COLOR_CHAT_TEXT_DRAWING: #3975ce;
+  --COLOR_CHAT_TEXT_JOIN: #56ce27;
+  --COLOR_CHAT_TEXT_LEAVE: #ce4f0a;
+  --COLOR_CHAT_TEXT_OWNER: #ffa844;
+  --COLOR_CHAT_TEXT_GUESSCHAT: #7dad3f;
+  --COLOR_CHAT_BG_ALT: #ececec;
+  --COLOR_CHAT_INPUT_COUNT: #000;
+}
+
+.chat-log p {
+  padding: 0.2em;
+  margin: 0;
+  animation: chat_msg 0.1s ease-in-out 1;
+}
+
+.chat-log p:nth-child(even) {
+  background-color: var(--COLOR_CHAT_BG_ALT);
+}
+
+@keyframes chat_msg {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.chat-form {
+  position: relative;
+  margin: 0;
+  padding: 0 0.2em;
+}
+
+.chat-form .characters {
+  font-weight: 700;
+  position: absolute;
+  right: 1em;
+  font-size: 0.9em;
+  color: var(--COLOR_CHAT_INPUT_COUNT);
+  top: 1em;
+  opacity: 0;
+  transition:
+    top 70ms ease-in-out,
+    opacity 70ms ease-in-out;
+  pointer-events: none;
+}
+
+.chat-form .characters.visible {
+  top: 0.5em;
+  opacity: 1;
+}
+
+.chat-form .chat-input {
+  padding-right: 2em;
+}
+
+/* feature12 fix: once in a room the layout is viewport-bounded so the chat
+   log scrolls inside its box instead of growing the page (the original
+   #game fills the viewport); the homepage keeps its natural page scroll.
+   Desktop only — the <=900px stacked layout still pages vertically. */
+@media (min-width: 901px) {
+  .game.in-room {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .game.in-room > .topbar,
+  .game.in-room > .game-bar,
+  .game.in-room > .toolbar {
+    flex-shrink: 0;
+  }
+
+  .shell.fit {
+    max-height: 100%;
+  }
+}
+
+/* the player list scrolls inside its box too (original .players-list) */
+.players {
+  overflow-y: auto;
+  min-height: 0;
+}

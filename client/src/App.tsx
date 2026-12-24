@@ -152,7 +152,22 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem("language", lang);
   }, [lang]);
-  const t = (s: string) => translate(s, lang);
+  // t() supports "$" placeholders (filled in order, like the original E())
+  const t = (s: string, ...args: (string | number)[]) => {
+    let out = translate(s, lang);
+    for (const a of args) out = out.replace("$", String(a));
+    return out;
+  };
+  // socket handlers registered once need the current language
+  const langRef = useRef(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+  const tAt = (s: string, ...args: (string | number)[]) => {
+    let out = translate(s, langRef.current);
+    for (const a of args) out = out.replace("$", String(a));
+    return out;
+  };
   const [code, setCode] = useState(() => {
     const sp = new URLSearchParams(window.location.search);
     const legacy = sp.get("room");
@@ -206,16 +221,72 @@ function App() {
     { playerId: string; name: string; score: number }[]
   >([]);
   const drawTimeRef = useRef(80);
+  // feature12: chat log — player lines plus colored system lines
+  // (join/leave/drawing/spam), capped at the original's 100-message quota
+  type ChatLine = {
+    key: number;
+    playerId: string;
+    playerName: string;
+    text: string;
+    system?: boolean;
+    color?: string;
+  };
+  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const chatCountRef = useRef(0);
+  const chatLogRef = useRef<HTMLDivElement>(null);
+  const wasAtBottomRef = useRef(true);
+  const playersRef = useRef<PlayerInfo[]>([]);
+  const pushChat = (line: Omit<ChatLine, "key">) => {
+    const el = chatLogRef.current;
+    if (el)
+      wasAtBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight <= 20;
+    const key = chatCountRef.current++;
+    setChat((prev) => {
+      const next = [...prev, { ...line, key }];
+      return next.length > 100 ? next.slice(next.length - 100) : next;
+    });
+  };
   const [error, setError] = useState("");
 
   useEffect(() => {
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
     if (socket.connected) onConnect(); // connection may complete before listeners attach
+    const syncPlayers = (players: PlayerInfo[]) => {
+      playersRef.current = players;
+      setPlayers(players);
+    };
     const onPlayers = (data: { players: PlayerInfo[] }) =>
-      setPlayers(data.players);
+      syncPlayers(data.players);
+    // feature12: colored system lines in the chat (original chat colors)
+    const onJoined = (data: { player: PlayerInfo; players: PlayerInfo[] }) => {
+      syncPlayers(data.players);
+      pushChat({
+        playerId: data.player.id,
+        playerName: data.player.name,
+        text: tAt("$ joined the room!", data.player.name),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_JOIN)",
+      });
+    };
+    const onLeft = (data: {
+      playerId: string;
+      playerName?: string;
+      players: PlayerInfo[];
+    }) => {
+      syncPlayers(data.players);
+      pushChat({
+        playerId: data.playerId,
+        playerName: data.playerName ?? "",
+        text: tAt("$ left the room!", data.playerName ?? ""),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_LEAVE)",
+      });
+    };
     const onStart = (data: { players: PlayerInfo[] }) => {
-      setPlayers(data.players);
+      syncPlayers(data.players);
       setStarted(true);
     };
     const onData = (data: {
@@ -272,6 +343,15 @@ function App() {
       drawTimeRef.current = data.drawTime;
       setTimeLeft(data.drawTime); // full time shown while the word is picked
       setRoundEndInfo(null);
+      // feature12: "$ is drawing now!" system line (original chat notice)
+      const drawer = playersRef.current.find((p) => p.id === data.drawerId);
+      pushChat({
+        playerId: data.drawerId,
+        playerName: drawer?.name ?? "",
+        text: tAt("$ is drawing now!", drawer?.name ?? ""),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_DRAWING)",
+      });
     };
     // feature10: word picked — drawing begins; the word itself stays server-side
     const onWordChosen = (data: { drawerId: string; wordLength: number }) => {
@@ -298,11 +378,33 @@ function App() {
       setWinners(data.winners);
       setTimeLeft(0);
     };
+    // feature12: chat — server echoes every message to the whole room
+    // (including the sender), and answers floods with chat_spam
+    const onChatMessage = (data: {
+      playerId: string;
+      playerName: string;
+      text: string;
+    }) =>
+      pushChat({
+        playerId: data.playerId,
+        playerName: data.playerName,
+        text: data.text,
+      });
+    const onChatSpam = () =>
+      pushChat({
+        playerId: "",
+        playerName: "",
+        text: tAt("Spam detected! You're sending messages too quickly."),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_LEAVE)",
+      });
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
-    socket.on("player_joined", onPlayers);
-    socket.on("player_left", onPlayers);
+    socket.on("player_joined", onJoined);
+    socket.on("player_left", onLeft);
     socket.on("player_ready", onPlayers);
+    socket.on("chat_message", onChatMessage);
+    socket.on("chat_spam", onChatSpam);
     socket.on("start_game", onStart);
     socket.on("round_start", onRoundStart);
     socket.on("word_chosen", onWordChosen);
@@ -315,9 +417,11 @@ function App() {
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
-      socket.off("player_joined", onPlayers);
-      socket.off("player_left", onPlayers);
+      socket.off("player_joined", onJoined);
+      socket.off("player_left", onLeft);
       socket.off("player_ready", onPlayers);
+      socket.off("chat_message", onChatMessage);
+      socket.off("chat_spam", onChatSpam);
       socket.off("start_game", onStart);
       socket.off("round_start", onRoundStart);
       socket.off("word_chosen", onWordChosen);
@@ -340,6 +444,13 @@ function App() {
     );
     return () => clearInterval(id);
   }, [started, phase]);
+
+  // feature12: keep the chat pinned to the bottom (original scrolls when
+  // the view was already within 20px of the bottom)
+  useEffect(() => {
+    const el = chatLogRef.current;
+    if (el && wasAtBottomRef.current) el.scrollTop = el.scrollHeight + 100;
+  }, [chat]);
 
   // original hotkeys: B = brush, F = fill
   useEffect(() => {
@@ -998,7 +1109,7 @@ function App() {
   const standings = [...players].sort((a, b) => b.score - a.score);
 
   return (
-    <div className="game">
+    <div className={`game${roomId ? " in-room" : ""}`}>
       <header className="topbar">
         <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
         <span className="room-badge">
@@ -1306,15 +1417,56 @@ function App() {
 
         <aside className="panel chat-panel">
           <h3>{t("Chat")}</h3>
-          <div className="chat-log">
-            <p className="hint">{t("Guesses and chat will appear here.")}</p>
+          <div className="chat-log" ref={chatLogRef}>
+            {chat.length === 0 ? (
+              <p className="hint">{t("Guesses and chat will appear here.")}</p>
+            ) : (
+              chat.map((m) => (
+                <p
+                  key={m.key}
+                  style={{
+                    color: m.system
+                      ? m.color
+                      : m.playerId === drawerId && phase === "drawing"
+                        ? "var(--COLOR_CHAT_TEXT_DRAWING)"
+                        : "var(--COLOR_CHAT_TEXT_BASE)",
+                  }}
+                >
+                  {m.system ? (
+                    <b>{m.text}</b>
+                  ) : (
+                    <>
+                      <b>{m.playerName}: </b>
+                      <span>{m.text}</span>
+                    </>
+                  )}
+                </p>
+              ))
+            )}
           </div>
-          <input
-            className="chat-input"
-            placeholder={t("Type your guess here...")}
-            maxLength={100}
-            disabled
-          />
+          <form
+            className="chat-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const text = chatInput.trim();
+              if (text) socket.emit("chat", { text });
+              setChatInput("");
+            }}
+          >
+            <span
+              className={"characters" + (chatInput.length ? " visible" : "")}
+            >
+              {chatInput.length}
+            </span>
+            <input
+              className="chat-input"
+              placeholder={t("Type your guess here...")}
+              maxLength={100}
+              disabled={!connected}
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+            />
+          </form>
         </aside>
       </div>
 

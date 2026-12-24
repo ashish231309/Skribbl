@@ -55,6 +55,10 @@ interface DrawPointPayload {
   size?: unknown;
 }
 
+interface ChatPayload {
+  text: string;
+}
+
 interface WordChosenPayload {
   word?: unknown;
 }
@@ -63,6 +67,7 @@ export class MessageHandler {
   readonly rooms = new Map<string, Room>();
   private readonly membership = new Map<string, string>(); // socketId -> roomId
   private readonly liveStrokes = new Map<string, Stroke>(); // socketId -> in-progress stroke
+  private readonly chatTimes = new Map<string, number[]>(); // socketId -> recent chat send times
 
   constructor(private readonly io: Server) {}
 
@@ -98,6 +103,7 @@ export class MessageHandler {
     socket.on("draw_end", () => this.handleDrawEnd(socket));
     socket.on("canvas_clear", () => this.handleCanvasClear(socket));
     socket.on("draw_undo", () => this.handleDrawUndo(socket));
+    socket.on("chat", (payload: ChatPayload) => this.handleChat(socket, payload));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -269,6 +275,7 @@ export class MessageHandler {
       });
     }
     this.leaveCurrentRoom(socket);
+    this.chatTimes.delete(socket.id);
   }
 
   // remove the socket's player from its room, notify others, drop empty rooms
@@ -279,6 +286,7 @@ export class MessageHandler {
     socket.leave(roomId);
     const room = this.rooms.get(roomId);
     if (!room) return;
+    const leavingName = room.getPlayer(socket.id)?.name ?? "";
     room.removePlayer(socket.id);
     if (room.players.size ===0) {
       this.rooms.delete(roomId);
@@ -286,6 +294,7 @@ export class MessageHandler {
     }
     socket.to(roomId).emit("player_left", {
       playerId: socket.id,
+      playerName: leavingName,
       players: this.playerList(room),
     });
     // feature10: the drawer left mid-selection -> no soft-lock; feature11
@@ -548,5 +557,35 @@ export class MessageHandler {
     const roomId = this.drawRoom(socket);
     if (!roomId) return;
     this.io.to(roomId).emit("draw_undo", { playerId: socket.id });
+  }
+
+  // feature12: chat — any member, any phase; the original rate-limits
+  // floods and answers the sender only with a "Spam detected!" notice
+  private handleChat(socket: Socket, payload: ChatPayload): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const player = room.getPlayer(socket.id);
+    if (!player) return;
+    const text = String(payload?.text ?? "")
+      .trim()
+      .slice(0, 200);
+    if (!text) return;
+    const now = Date.now();
+    const times = (this.chatTimes.get(socket.id) ?? []).filter(
+      (t) => now - t < 2000,
+    );
+    times.push(now);
+    this.chatTimes.set(socket.id, times);
+    if (times.length > 5) {
+      socket.emit("chat_spam", {});
+      return;
+    }
+    this.io.to(roomId).emit("chat_message", {
+      playerId: socket.id,
+      playerName: player.name,
+      text,
+    });
   }
 }

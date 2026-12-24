@@ -73,6 +73,11 @@ const de: Dict = {
   "The drawer left the game!": "Der Zeichner hat das Spiel verlassen!",
   "Winner:": "Gewinner:",
   "Play again": "Nochmal spielen",
+  "$ joined the room!": "$ ist dem Raum beigetreten!",
+  "$ left the room!": "$ hat den Raum verlassen!",
+  "$ is drawing now!": "$ zeichnet nun!",
+  "Spam detected! You're sending messages too quickly.":
+    "Spam erkannt! Du sendest Nachrichten zu schnell.",
 };
 
 const fr: Dict = {
@@ -144,6 +149,11 @@ const fr: Dict = {
   "The drawer left the game!": "Le dessinateur a quitté la partie !",
   "Winner:": "Gagnant :",
   "Play again": "Rejouer",
+  "$ joined the room!": "$ a rejoint la salle !",
+  "$ left the room!": "$ a quitté la salle !",
+  "$ is drawing now!": "$ dessine maintenant !",
+  "Spam detected! You're sending messages too quickly.":
+    "Spam détecté ! Tu envoies des messages trop rapidement.",
 };
 
 const tr: Dict = {
@@ -213,6 +223,11 @@ const tr: Dict = {
   "The drawer left the game!": "Çizen kişi oyundan ayrıldı!",
   "Winner:": "Kazanan:",
   "Play again": "Tekrar oyna",
+  "$ joined the room!": "$ odaya katıldı!",
+  "$ left the room!": "$ odadan ayrıldı!",
+  "$ is drawing now!": "$ şimdi çiziyor!",
+  "Spam detected! You're sending messages too quickly.":
+    "Spam algılandı! Mesajları çok hızlı gönderiyorsun.",
 };
 
 const ru: Dict = {
@@ -283,6 +298,11 @@ const ru: Dict = {
   "The drawer left the game!": "Художник покинул игру!",
   "Winner:": "Победитель:",
   "Play again": "Играть снова",
+  "$ joined the room!": "$ присоединился к комнате!",
+  "$ left the room!": "$ покинул комнату!",
+  "$ is drawing now!": "$ теперь рисует!",
+  "Spam detected! You're sending messages too quickly.":
+    "Спам обнаружен! Вы отправляете сообщения слишком быстро.",
 };
 
 const es: Dict = {
@@ -355,6 +375,11 @@ const es: Dict = {
   "The drawer left the game!": "¡El dibujante abandonó la partida!",
   "Winner:": "Ganador:",
   "Play again": "Jugar de nuevo",
+  "$ joined the room!": "$ se unió a la sala!",
+  "$ left the room!": "$ dejó la sala!",
+  "$ is drawing now!": "$ está dibujando ahora!",
+  "Spam detected! You're sending messages too quickly.":
+    "¡Spam detectado! Estás enviando mensajes demasiado rápido.",
 };
 
 const DICTS: Record<string, Dict> = {
