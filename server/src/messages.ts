@@ -3,7 +3,7 @@ import { Server, Socket } from "socket.io";
 import { Room, generateRoomCode } from "./room";
 import { Player } from "./player";
 import { validateSettings } from "./settings";
-import { RoomSettings } from "./types";
+import { RoomSettings, Stroke } from "./types";
 
 interface CreateRoomPayload {
   hostName: string;
@@ -35,9 +35,23 @@ interface StartAck {
   error?: string;
 }
 
+interface DrawStartPayload {
+  x?: unknown;
+  y?: unknown;
+  color?: unknown;
+  size?: unknown;
+  tool?: unknown;
+}
+
+interface DrawPointPayload {
+  x?: unknown;
+  y?: unknown;
+}
+
 export class MessageHandler {
   readonly rooms = new Map<string, Room>();
   private readonly membership = new Map<string, string>(); // socketId -> roomId
+  private readonly liveStrokes = new Map<string, Stroke>(); // socketId -> in-progress stroke
 
   constructor(private readonly io: Server) {}
 
@@ -55,6 +69,13 @@ export class MessageHandler {
     socket.on("start_game", (payload: unknown, ack) =>
       this.handleStartGame(socket, payload, ack),
     );
+    socket.on("draw_start", (payload: DrawStartPayload) =>
+      this.handleDrawStart(socket, payload),
+    );
+    socket.on("draw_move", (payload: DrawPointPayload) =>
+      this.handleDrawMove(socket, payload),
+    );
+    socket.on("draw_end", () => this.handleDrawEnd(socket));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -141,6 +162,13 @@ export class MessageHandler {
 
   private handleDisconnect(socket: Socket): void {
     console.log(`client disconnected: ${socket.id}`);
+    const roomId = this.membership.get(socket.id);
+    if (this.liveStrokes.delete(socket.id) && roomId) {
+      this.io.to(roomId).emit("draw_data", {
+        playerId: socket.id,
+        event: "end",
+      });
+    }
     this.leaveCurrentRoom(socket);
   }
 
@@ -211,5 +239,60 @@ export class MessageHandler {
     room.startGame();
     this.io.to(room.id).emit("start_game", { players: this.playerList(room) });
     ack?.({ ok: true });
+  }
+
+  // stroke streaming: draw_start/move/end in, draw_data out to the whole room
+  private handleDrawStart(socket: Socket, payload?: DrawStartPayload): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const drawerId = room.game?.drawerId;
+    if (drawerId && drawerId !== socket.id) return; // only the current drawer draws
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const size = Number(payload?.size);
+    const color =
+      typeof payload?.color === "string" && payload.color.length <= 64
+        ? payload.color
+        : "rgb(0,0,0)";
+    const stroke: Stroke = {
+      points: [{ x, y }],
+      color,
+      size: Number.isFinite(size) ? Math.min(120, Math.max(1, size)) : 10,
+      tool: payload?.tool === "eraser" ? "eraser" : "brush",
+    };
+    this.liveStrokes.set(socket.id, stroke);
+    this.io.to(roomId).emit("draw_data", {
+      playerId: socket.id,
+      event: "start",
+      stroke: { ...stroke, points: [{ x, y }] },
+    });
+  }
+
+  private handleDrawMove(socket: Socket, payload?: DrawPointPayload): void {
+    const roomId = this.membership.get(socket.id);
+    const stroke = this.liveStrokes.get(socket.id);
+    if (!roomId || !stroke) return;
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const point = { x, y };
+    stroke.points.push(point);
+    this.io.to(roomId).emit("draw_data", {
+      playerId: socket.id,
+      event: "move",
+      point,
+    });
+  }
+
+  private handleDrawEnd(socket: Socket): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId || !this.liveStrokes.delete(socket.id)) return;
+    this.io.to(roomId).emit("draw_data", {
+      playerId: socket.id,
+      event: "end",
+    });
   }
 }

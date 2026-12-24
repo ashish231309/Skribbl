@@ -160,6 +160,7 @@ function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<Stroke[]>([]);
   const drawingRef = useRef(false);
+  const remoteStrokesRef = useRef<Map<string, Stroke>>(new Map());
   const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
@@ -180,12 +181,32 @@ function App() {
       setPlayers(data.players);
       setStarted(true);
     };
+    const onData = (data: {
+      playerId: string;
+      event: "start" | "move" | "end";
+      stroke?: Stroke;
+      point?: { x: number; y: number };
+    }) => {
+      if (data.playerId === socket.id) return; // own strokes render locally
+      if (data.event === "start" && data.stroke) {
+        remoteStrokesRef.current.set(data.playerId, data.stroke);
+        drawDot(data.stroke);
+      } else if (data.event === "move" && data.point) {
+        const s = remoteStrokesRef.current.get(data.playerId);
+        if (!s) return;
+        s.points.push(data.point);
+        drawSegment(s, s.points.length - 2, s.points.length - 1);
+      } else if (data.event === "end") {
+        remoteStrokesRef.current.delete(data.playerId);
+      }
+    };
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onPlayers);
     socket.on("player_left", onPlayers);
     socket.on("player_ready", onPlayers);
     socket.on("start_game", onStart);
+    socket.on("draw_data", onData);
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
@@ -193,6 +214,7 @@ function App() {
       socket.off("player_left", onPlayers);
       socket.off("player_ready", onPlayers);
       socket.off("start_game", onStart);
+      socket.off("draw_data", onData);
     };
   }, []);
 
@@ -314,20 +336,31 @@ function App() {
       tool: "brush",
     };
     strokesRef.current.push(stroke);
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = stroke.color;
-      const p = stroke.points[0];
-      ctx.beginPath();
-      ctx.arc(
-        p.x * canvas.width,
-        p.y * canvas.height,
-        stroke.size / 2,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-    }
+    drawDot(stroke);
+    socket.emit("draw_start", {
+      x: stroke.points[0].x,
+      y: stroke.points[0].y,
+      color: stroke.color,
+      size: stroke.size,
+      tool: stroke.tool,
+    });
+  };
+
+  const drawDot = (stroke: Stroke) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    ctx.fillStyle = stroke.color;
+    const p = stroke.points[0];
+    ctx.beginPath();
+    ctx.arc(
+      p.x * canvas.width,
+      p.y * canvas.height,
+      stroke.size / 2,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
   };
 
   const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -339,10 +372,13 @@ function App() {
     if (pt.x === prev.x && pt.y === prev.y) return;
     stroke.points.push(pt);
     drawSegment(stroke, stroke.points.length - 2, stroke.points.length - 1);
+    socket.emit("draw_move", { x: pt.x, y: pt.y });
   };
 
   const endDraw = () => {
+    if (!drawingRef.current) return;
     drawingRef.current = false;
+    socket.emit("draw_end", {});
   };
 
   const settingsChips = useMemo(() => {
