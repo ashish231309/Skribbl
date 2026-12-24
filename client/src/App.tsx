@@ -115,7 +115,14 @@ function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
   const [lang, setLang] = useState("0");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(
+    () =>
+      new URLSearchParams(window.location.search)
+        .get("room")
+        ?.toUpperCase()
+        .slice(0, 6) ?? "",
+  );
+  const [copied, setCopied] = useState(false);
   const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
@@ -159,6 +166,9 @@ function App() {
       setRoomSettings(res.settings ?? null);
       setSelfId(res.selfId ?? null);
       setError("");
+      if (window.location.search) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
     } else {
       setError(res?.error ?? "Something went wrong");
     }
@@ -207,6 +217,25 @@ function App() {
     socket.emit("start_game", {}, (res: StartAck) => {
       if (!res?.ok) setError(res?.error ?? "Could not start the game");
     });
+  };
+
+  const inviteUrl = useMemo(
+    () => (roomId ? `${window.location.origin}/?room=${roomId}` : ""),
+    [roomId],
+  );
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+    } catch {
+      const input = document.getElementById(
+        "invite-input",
+      ) as HTMLInputElement | null;
+      input?.select();
+      document.execCommand("copy");
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   const settingsChips = useMemo(() => {
@@ -562,6 +591,23 @@ function App() {
                   : "Waiting for players to ready up"}
               </p>
             )}
+          </div>
+          <div className="invite">
+            <div className="invite-text">Invite your friends!</div>
+            <div className="input-container">
+              <input
+                id="invite-input"
+                readOnly
+                value={inviteUrl}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <div className="link-overlay">
+                <span>Hover over me to see the invite link!</span>
+              </div>
+            </div>
+            <button className="copy-invite" onClick={copyInvite}>
+              {copied ? "Copied!" : "Copy"}
+            </button>
           </div>
         </aside>
 

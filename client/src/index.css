@@ -879,6 +879,75 @@ select:disabled {
   z-index: 10;
 }
 
+/* ---------- invite link ---------- */
+
+.invite {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.invite-text {
+  font-size: 1.15em;
+  text-align: center;
+  color: #fff;
+  font-weight: 700;
+}
+
+.invite .input-container {
+  position: relative;
+  font-size: 1.1em;
+}
+
+.invite .input-container input {
+  text-align: center;
+  font-weight: 700;
+  color: #2c8de7;
+}
+
+.invite .input-container:hover .link-overlay {
+  opacity: 0;
+}
+
+.invite .link-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 1px;
+  font-weight: 700;
+  border-radius: var(--BORDER_RADIUS);
+  opacity: 1;
+  transition: opacity 0.1s;
+  background-color: #fff;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.invite .link-overlay span {
+  color: #2c8de7;
+  font-size: 0.85em;
+  text-align: center;
+}
+
+.copy-invite {
+  background-color: #2c8de7;
+  text-shadow: 2px 2px 0 #0000002b;
+  transition: background-color 80ms;
+  border-radius: var(--BORDER_RADIUS);
+  height: 34px;
+  font-size: 1em;
+}
+
+.copy-invite:hover:not(:disabled) {
+  background-color: #1671c5;
+}
+
+.copy-invite:active:not(:disabled) {
+  background-color: #1361a9;
+  padding-top: 2px;
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
