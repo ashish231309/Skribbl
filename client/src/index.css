@@ -843,12 +843,38 @@ select:disabled {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  justify-content: center;
+  gap: 14px;
+  justify-content: flex-start;
   background: #fff;
   margin: 0 6px 6px;
   padding: 8px 14px;
   border-radius: var(--BORDER_RADIUS);
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.tool-btn {
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: var(--BORDER_RADIUS);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-btn:hover:not(:disabled) {
+  background: #e4e4e4;
+}
+
+.tool-btn img {
+  display: block;
+  height: 22px;
+  image-rendering: pixelated;
 }
 
 .game-canvas {

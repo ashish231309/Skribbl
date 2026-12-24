@@ -158,8 +158,9 @@ function App() {
   const [sizeIdx, setSizeIdx] = useState(1);
   const [sizesOpen, setSizesOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const strokesRef = useRef<Stroke[]>([]);
+  const strokesRef = useRef<{ owner: string; stroke: Stroke }[]>([]);
   const drawingRef = useRef(false);
+  const currentStrokeRef = useRef<Stroke | null>(null);
   const remoteStrokesRef = useRef<Map<string, Stroke>>(new Map());
   const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -190,6 +191,7 @@ function App() {
       if (data.playerId === socket.id) return; // own strokes render locally
       if (data.event === "start" && data.stroke) {
         remoteStrokesRef.current.set(data.playerId, data.stroke);
+        strokesRef.current.push({ owner: data.playerId, stroke: data.stroke });
         drawDot(data.stroke);
       } else if (data.event === "move" && data.point) {
         const s = remoteStrokesRef.current.get(data.playerId);
@@ -200,6 +202,21 @@ function App() {
         remoteStrokesRef.current.delete(data.playerId);
       }
     };
+    const onUndo = (data: { playerId: string }) => {
+      const arr = strokesRef.current;
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (arr[i].owner === data.playerId) {
+          arr.splice(i, 1);
+          break;
+        }
+      }
+      redrawAll();
+    };
+    const onClear = () => {
+      strokesRef.current.length = 0;
+      remoteStrokesRef.current.clear();
+      redrawAll();
+    };
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onPlayers);
@@ -207,6 +224,8 @@ function App() {
     socket.on("player_ready", onPlayers);
     socket.on("start_game", onStart);
     socket.on("draw_data", onData);
+    socket.on("draw_undo", onUndo);
+    socket.on("canvas_clear", onClear);
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
@@ -215,6 +234,8 @@ function App() {
       socket.off("player_ready", onPlayers);
       socket.off("start_game", onStart);
       socket.off("draw_data", onData);
+      socket.off("draw_undo", onUndo);
+      socket.off("canvas_clear", onClear);
     };
   }, []);
 
@@ -325,8 +346,9 @@ function App() {
   // drawer-only gating arrives with the game state machine (feature 11)
   const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!started) return;
+    const id = socket.id;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!id || !canvas) return;
     canvas.setPointerCapture(e.pointerId);
     drawingRef.current = true;
     const stroke: Stroke = {
@@ -335,7 +357,8 @@ function App() {
       size: SIZES[sizeIdx],
       tool: "brush",
     };
-    strokesRef.current.push(stroke);
+    strokesRef.current.push({ owner: id, stroke });
+    currentStrokeRef.current = stroke;
     drawDot(stroke);
     socket.emit("draw_start", {
       x: stroke.points[0].x,
@@ -363,23 +386,43 @@ function App() {
     ctx.fill();
   };
 
+  const redrawAll = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const { stroke } of strokesRef.current) {
+      if (stroke.points.length === 1) {
+        drawDot(stroke);
+        continue;
+      }
+      for (let i = 1; i < stroke.points.length; i++) {
+        drawSegment(stroke, i - 1, i);
+      }
+    }
+  };
+
   const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawingRef.current) return;
-    const stroke = strokesRef.current[strokesRef.current.length - 1];
-    if (!stroke) return;
+    const live = currentStrokeRef.current;
+    if (!live) return;
     const pt = toPoint(e);
-    const prev = stroke.points[stroke.points.length - 1];
+    const prev = live.points[live.points.length - 1];
     if (pt.x === prev.x && pt.y === prev.y) return;
-    stroke.points.push(pt);
-    drawSegment(stroke, stroke.points.length - 2, stroke.points.length - 1);
+    live.points.push(pt);
+    drawSegment(live, live.points.length - 2, live.points.length - 1);
     socket.emit("draw_move", { x: pt.x, y: pt.y });
   };
 
   const endDraw = () => {
     if (!drawingRef.current) return;
     drawingRef.current = false;
+    currentStrokeRef.current = null;
     socket.emit("draw_end", {});
   };
+
+  const undoStroke = () => socket.emit("draw_undo", {});
+  const clearCanvas = () => socket.emit("canvas_clear", {});
 
   const settingsChips = useMemo(() => {
     if (!roomSettings) return null;
@@ -843,6 +886,24 @@ function App() {
                 }}
               />
             </div>
+          </div>
+          <div className="toolbar-actions">
+            <button
+              className="tool-btn"
+              title="Undo last stroke"
+              disabled={!started}
+              onClick={undoStroke}
+            >
+              <img src="/img/undo.gif" alt="Undo" />
+            </button>
+            <button
+              className="tool-btn"
+              title="Clear canvas"
+              disabled={!started}
+              onClick={clearCanvas}
+            >
+              <img src="/img/clear.gif" alt="Clear" />
+            </button>
           </div>
         </footer>
       )}

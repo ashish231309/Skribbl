@@ -76,6 +76,8 @@ export class MessageHandler {
       this.handleDrawMove(socket, payload),
     );
     socket.on("draw_end", () => this.handleDrawEnd(socket));
+    socket.on("canvas_clear", () => this.handleCanvasClear(socket));
+    socket.on("draw_undo", () => this.handleDrawUndo(socket));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -241,14 +243,21 @@ export class MessageHandler {
     ack?.({ ok: true });
   }
 
+  // membership + drawer permission for anything drawn on the board
+  private drawRoom(socket: Socket): string | null {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return null;
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+    const drawerId = room.game?.drawerId;
+    if (drawerId && drawerId !== socket.id) return null; // only the current drawer draws
+    return roomId;
+  }
+
   // stroke streaming: draw_start/move/end in, draw_data out to the whole room
   private handleDrawStart(socket: Socket, payload?: DrawStartPayload): void {
-    const roomId = this.membership.get(socket.id);
+    const roomId = this.drawRoom(socket);
     if (!roomId) return;
-    const room = this.rooms.get(roomId);
-    if (!room) return;
-    const drawerId = room.game?.drawerId;
-    if (drawerId && drawerId !== socket.id) return; // only the current drawer draws
     const x = Number(payload?.x);
     const y = Number(payload?.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -294,5 +303,19 @@ export class MessageHandler {
       playerId: socket.id,
       event: "end",
     });
+  }
+
+  // clear wipes the whole board; undo removes the caller's last stroke
+  private handleCanvasClear(socket: Socket): void {
+    const roomId = this.drawRoom(socket);
+    if (!roomId) return;
+    this.liveStrokes.delete(socket.id);
+    this.io.to(roomId).emit("canvas_clear", { playerId: socket.id });
+  }
+
+  private handleDrawUndo(socket: Socket): void {
+    const roomId = this.drawRoom(socket);
+    if (!roomId) return;
+    this.io.to(roomId).emit("draw_undo", { playerId: socket.id });
   }
 }
