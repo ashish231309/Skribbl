@@ -20,10 +20,16 @@ export class Room {
   settings: RoomSettings;
   readonly players = new Map<string, Player>();
   game: Game | null = null;
+  readonly isPublic: boolean; // public rooms are joinable via join_public (Play!)
 
-  constructor(id: string, settings: RoomSettings = DEFAULT_SETTINGS) {
+  constructor(
+    id: string,
+    settings: RoomSettings = DEFAULT_SETTINGS,
+    isPublic = false,
+  ) {
     this.id = id;
     this.settings = { ...settings };
+    this.isPublic = isPublic;
   }
 
   get host(): Player | undefined {

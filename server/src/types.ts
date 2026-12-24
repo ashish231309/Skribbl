@@ -17,11 +17,12 @@ export type Phase =
 export interface StrokePoint {
   x: number; // normalized0..1 against canvas size
   y: number;
+  size?: number; // pen-pressure-scaled width for this segment (optional)
 }
 
 export interface Stroke {
   points: StrokePoint[];
   color: string;
   size: number;
-  tool: "brush" | "eraser";
+  tool: "brush" | "eraser" | "fill";
 }

@@ -1,6 +1,7 @@
 // skribbl.io clone — homepage (logo, avatar customizer, Play/Create), settings modal, lobby, drawing
 import { useEffect, useMemo, useRef, useState } from "react";
 import { socket } from "./socket";
+import { translate } from "./i18n";
 
 type Avatar = [number, number, number, number]; // [color, eyes, mouth, special]
 
@@ -112,16 +113,16 @@ const SHOWCASE: Avatar[] = Array.from({ length: 8 }, (_, i) => [
 ]);
 
 interface Stroke {
-  points: { x: number; y: number }[]; // normalized0..1 against the canvas
+  points: { x: number; y: number; size?: number }[]; // normalized0..1 against the canvas
   color: string;
   size: number;
-  tool: "brush" | "eraser";
+  tool: "brush" | "eraser" | "fill";
 }
 
 // brush palette and sizes copied from the original game (kt / et arrays)
 const PALETTE: [number, number, number][] = [
   [255, 255, 255], [0, 0, 0], [193, 193, 193], [80, 80, 80],
-  [193, 19, 11], [116, 11, 7], [255, 113, 0], [194, 56, 0],
+  [239, 19, 11], [116, 11, 7], [255, 113, 0], [194, 56, 0],
   [255, 228, 0], [232, 162, 0], [0, 204, 0], [0, 70, 25],
   [0, 255, 145], [0, 120, 93], [0, 178, 255], [0, 86, 158],
   [35, 31, 211], [14, 8, 101], [163, 0, 186], [85, 0, 105],
@@ -145,17 +146,33 @@ const colorRgb = (i: number) => `rgb(${PALETTE[i].join(",")})`;
 function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
-  const [lang, setLang] = useState("0");
-  const [code, setCode] = useState(
-    () =>
-      new URLSearchParams(window.location.search)
-        .get("room")
-        ?.toUpperCase()
-        .slice(0, 6) ?? "",
+  const [lang, setLang] = useState(
+    () => window.localStorage.getItem("language") ?? "0",
   );
+  useEffect(() => {
+    window.localStorage.setItem("language", lang);
+  }, [lang]);
+  const t = (s: string) => translate(s, lang);
+  const [code, setCode] = useState(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const legacy = sp.get("room");
+    if (legacy) return legacy.toUpperCase().slice(0, 6);
+    // original invite links are a bare ?CODE parameter
+    for (const key of sp.keys()) {
+      if (/^[A-Z0-9]{4,8}$/i.test(key) && !sp.get(key)) {
+        return key.toUpperCase().slice(0, 6);
+      }
+    }
+    return "";
+  });
   const [copied, setCopied] = useState(false);
-  const [colorIdx, setColorIdx] = useState(1); // default black
+  const [colorIdx, setColorIdx] = useState(1); // default black (primary)
+  const [secondaryIdx, setSecondaryIdx] = useState(0); // right-click color (white)
+  const [pressure, setPressure] = useState(
+    () => window.localStorage.getItem("pressure") !== "0", // original default: on
+  );
   const [sizeIdx, setSizeIdx] = useState(1);
+  const [tool, setTool] = useState<"brush" | "fill">("brush");
   const [sizesOpen, setSizesOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<{ owner: string; stroke: Stroke }[]>([]);
@@ -163,7 +180,6 @@ function App() {
   const currentStrokeRef = useRef<Stroke | null>(null);
   const remoteStrokesRef = useRef<Map<string, Stroke>>(new Map());
   const [avatar, setAvatar] = useState<Avatar>(randomAvatar);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [step, setStep] = useState(0);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -176,6 +192,7 @@ function App() {
   useEffect(() => {
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
+    if (socket.connected) onConnect(); // connection may complete before listeners attach
     const onPlayers = (data: { players: PlayerInfo[] }) =>
       setPlayers(data.players);
     const onStart = (data: { players: PlayerInfo[] }) => {
@@ -192,7 +209,7 @@ function App() {
       if (data.event === "start" && data.stroke) {
         remoteStrokesRef.current.set(data.playerId, data.stroke);
         strokesRef.current.push({ owner: data.playerId, stroke: data.stroke });
-        drawDot(data.stroke);
+        renderStroke(data.stroke);
       } else if (data.event === "move" && data.point) {
         const s = remoteStrokesRef.current.get(data.playerId);
         if (!s) return;
@@ -217,6 +234,8 @@ function App() {
       remoteStrokesRef.current.clear();
       redrawAll();
     };
+    const onSettings = (data: { settings: Settings }) =>
+      setRoomSettings(data.settings);
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onPlayers);
@@ -226,6 +245,7 @@ function App() {
     socket.on("draw_data", onData);
     socket.on("draw_undo", onUndo);
     socket.on("canvas_clear", onClear);
+    socket.on("settings_updated", onSettings);
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
@@ -236,8 +256,38 @@ function App() {
       socket.off("draw_data", onData);
       socket.off("draw_undo", onUndo);
       socket.off("canvas_clear", onClear);
+      socket.off("settings_updated", onSettings);
     };
   }, []);
+
+  // original hotkeys: B = brush, F = fill
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")
+      )
+        return;
+      if (e.key === "b" || e.key === "B") setTool("brush");
+      else if (e.key === "f" || e.key === "F") setTool("fill");
+      else if ((e.key === "u" || e.key === "U") && started) undoStroke();
+      else if ((e.key === "c" || e.key === "C") && started) clearCanvas();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [started]);
+
+  // original clears the canvas to opaque white (Jt) — every pixel stays opaque so
+  // fill never has to deal with transparency
+  useEffect(() => {
+    if (!started) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }, [started]);
 
   const handleAck = (res: JoinAck) => {
     if (res?.ok && res.roomId) {
@@ -250,7 +300,7 @@ function App() {
         window.history.replaceState({}, "", window.location.pathname);
       }
     } else {
-      setError(res?.error ?? "Something went wrong");
+      setError(res?.error ?? t("Something went wrong"));
     }
   };
 
@@ -272,9 +322,25 @@ function App() {
     );
   };
 
-  const updateSetting =
-    (key: keyof Settings) => (e: React.ChangeEvent<HTMLSelectElement>) =>
-      setSettings((s) => ({ ...s, [key]: Number(e.target.value) }));
+  // Play!: PDF public-room feature — random open public room, else a new one
+  const joinPublic = () => {
+    setError("");
+    socket.emit(
+      "join_public",
+      { playerName: name, avatar },
+      handleAck,
+    );
+  };
+
+  // gear modal: host edits room settings, server broadcasts settings_updated
+  const updateRoomSetting =
+    (key: keyof Settings) => (e: React.ChangeEvent<HTMLSelectElement>) => {
+      const next = { ...(roomSettings ?? DEFAULT_SETTINGS), [key]: Number(e.target.value) };
+      setRoomSettings(next);
+      socket.emit("update_settings", { settings: next }, (res: { ok: boolean; error?: string }) => {
+        if (!res?.ok) setError(res?.error ?? t("Could not update settings"));
+      });
+    };
 
   const cycleLayer = (layer: number, dir: number) =>
     setAvatar((a) => {
@@ -295,12 +361,12 @@ function App() {
   const startGame = () => {
     setError("");
     socket.emit("start_game", {}, (res: StartAck) => {
-      if (!res?.ok) setError(res?.error ?? "Could not start the game");
+      if (!res?.ok) setError(res?.error ?? t("Could not start the game"));
     });
   };
 
   const inviteUrl = useMemo(
-    () => (roomId ? `${window.location.origin}/?room=${roomId}` : ""),
+    () => (roomId ? `${window.location.origin}/?${roomId}` : ""),
     [roomId],
   );
 
@@ -318,7 +384,9 @@ function App() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const toPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const toPoint = (
+    e: React.PointerEvent<HTMLCanvasElement>,
+  ): { x: number; y: number; size?: number } => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
       x: (e.clientX - rect.left) / rect.width,
@@ -326,22 +394,99 @@ function App() {
     };
   };
 
-  // points stay normalized so the sync layer can broadcast them as-is
-  const drawSegment = (stroke: Stroke, from: number, to: number) => {
+  // The original game paints strokes as a Bresenham line of hard-edged discs
+  // written straight into ImageData (function Xt in game.js) — no Canvas2D
+  // anti-aliasing. Anti-aliased edges leave a light fringe that a dark fill
+  // cannot remove (±3 tolerance), which showed up as a glowing "boundary"
+  // around every stroke; exact-color discs make fills meet stroke edges
+  // pixel-exactly and keep live, replayed and remote renders identical.
+  const rgbOf = (color: string): [number, number, number] => {
+    const m = color.match(/(\d+)\D+(\d+)\D+(\d+)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+  };
+
+  const paintSpan = (
+    stroke: Stroke,
+    from: number,
+    to: number,
+    dotOnly = false,
+  ) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    const W = canvas.width;
+    const H = canvas.height;
     const a = stroke.points[from];
     const b = stroke.points[to];
-    ctx.strokeStyle = stroke.color;
-    ctx.lineWidth = stroke.size;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
-    ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
-    ctx.stroke();
+    const x0 = Math.floor(a.x * W);
+    const y0 = Math.floor(a.y * H);
+    const x1 = dotOnly ? x0 : Math.floor(b.x * W);
+    const y1 = dotOnly ? y0 : Math.floor(b.y * H);
+    const c0 = Math.floor((a.size ?? stroke.size) / 2);
+    const c1 = Math.floor((b.size ?? stroke.size) / 2);
+    const rad = Math.max(c0, dotOnly ? c0 : c1);
+    const rx0 = Math.max(0, Math.min(x0, x1) - rad);
+    const ry0 = Math.max(0, Math.min(y0, y1) - rad);
+    const rx1 = Math.min(W - 1, Math.max(x0, x1) + rad);
+    const ry1 = Math.min(H - 1, Math.max(y0, y1) + rad);
+    if (rx1 < rx0 || ry1 < ry0) return;
+    const img = ctx.getImageData(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1);
+    const data = img.data;
+    const iw = img.width;
+    const ih = img.height;
+    const [fr, fg, fb] = rgbOf(stroke.color);
+    // original disc: integer center, dist² < floor(size/2)², exact color
+    const stamp = (cx: number, cy: number, c: number) => {
+      const d = c * c;
+      for (let dy = -c; dy <= c; dy++) {
+        const py = cy + dy - ry0;
+        if (py < 0 || py >= ih) continue;
+        for (let dx = -c; dx <= c; dx++) {
+          if (dx * dx + dy * dy >= d) continue;
+          const px = cx + dx - rx0;
+          if (px < 0 || px >= iw) continue;
+          const i = (py * iw + px) * 4;
+          data[i] = fr;
+          data[i + 1] = fg;
+          data[i + 2] = fb;
+          data[i + 3] = 255;
+        }
+      }
+    };
+    if (x0 === x1 && y0 === y1) {
+      stamp(x0, y0, c0);
+    } else {
+      // Bresenham identical to the original Xt(); radius lerps for pen pressure
+      const dxs = Math.abs(x1 - x0);
+      const dys = Math.abs(y1 - y0);
+      const sx = x0 < x1 ? 1 : -1;
+      const sy = y0 < y1 ? 1 : -1;
+      let err = dxs - dys;
+      let cx = x0;
+      let cy = y0;
+      const steps = Math.max(dxs, dys);
+      let step = 0;
+      for (;;) {
+        stamp(cx, cy, Math.floor(c0 + ((c1 - c0) * step) / steps));
+        if (cx === x1 && cy === y1) break;
+        const e2 = 2 * err;
+        if (e2 > -dys) {
+          err -= dys;
+          cx += sx;
+        }
+        if (e2 < dxs) {
+          err += dxs;
+          cy += sy;
+        }
+        step++;
+      }
+    }
+    ctx.putImageData(img, rx0, ry0);
   };
+
+  // points stay normalized so the sync layer can broadcast them as-is
+  const drawSegment = (stroke: Stroke, from: number, to: number) =>
+    paintSpan(stroke, from, to);
 
   // drawer-only gating arrives with the game state machine (feature 11)
   const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -351,15 +496,21 @@ function App() {
     if (!id || !canvas) return;
     canvas.setPointerCapture(e.pointerId);
     drawingRef.current = true;
+    let size = SIZES[sizeIdx];
+    if (pressure && e.pointerType === "pen" && e.pressure > 0) {
+      size = Math.round(Math.min(40, Math.max(4, 4 + (size - 4) * e.pressure)));
+    }
+    const pt = toPoint(e);
+    if (size !== SIZES[sizeIdx]) pt.size = size;
     const stroke: Stroke = {
-      points: [toPoint(e)],
-      color: colorRgb(colorIdx),
-      size: SIZES[sizeIdx],
-      tool: "brush",
+      points: [pt],
+      color: e.button === 2 ? colorRgb(secondaryIdx) : colorRgb(colorIdx),
+      size,
+      tool,
     };
     strokesRef.current.push({ owner: id, stroke });
     currentStrokeRef.current = stroke;
-    drawDot(stroke);
+    renderStroke(stroke);
     socket.emit("draw_start", {
       x: stroke.points[0].x,
       y: stroke.points[0].y,
@@ -369,33 +520,90 @@ function App() {
     });
   };
 
-  const drawDot = (stroke: Stroke) => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    ctx.fillStyle = stroke.color;
-    const p = stroke.points[0];
-    ctx.beginPath();
-    ctx.arc(
-      p.x * canvas.width,
-      p.y * canvas.height,
-      stroke.size / 2,
-      0,
-      Math.PI * 2,
-    );
-    ctx.fill();
-  };
+  const drawDot = (stroke: Stroke) => paintSpan(stroke, 0, 0, true);
 
   const redrawAll = () => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const { stroke } of strokesRef.current) {
-      if (stroke.points.length === 1) {
-        drawDot(stroke);
-        continue;
+      renderStroke(stroke);
+    }
+  };
+
+  // fill tool: flood-fill the clicked region from the stroke's single point
+  const floodFill = (stroke: Stroke) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const p = stroke.points[0];
+    const sx = Math.max(0, Math.min(w - 1, Math.round(p.x * w)));
+    const sy = Math.max(0, Math.min(h - 1, Math.round(p.y * h)));
+    const img = ctx.getImageData(0, 0, w, h);
+    const data = img.data;
+    const start = (sy * w + sx) * 4;
+    const tr = data[start];
+    const tg = data[start + 1];
+    const tb = data[start + 2];
+    const rgb = stroke.color.match(/\d+/g);
+    if (!rgb) return;
+    const fr = Number(rgb[0]);
+    const fg = Number(rgb[1]);
+    const fb = Number(rgb[2]);
+    if (tr === fr && tg === fg && tb === fb) return;
+    // original match (game.js Ze): not the fill color, and within tolerance
+    // ±3 of the target per channel (alpha ignored)
+    const match = (i: number) =>
+      (data[i] !== fr || data[i + 1] !== fg || data[i + 2] !== fb) &&
+      Math.abs(data[i] - tr) < 3 &&
+      Math.abs(data[i + 1] - tg) < 3 &&
+      Math.abs(data[i + 2] - tb) < 3;
+    const stack: number[] = [sx, sy];
+    while (stack.length) {
+      const y = stack.pop() as number;
+      let x = stack.pop() as number;
+      const row = y * w;
+      while (x >= 0 && match((row + x) * 4)) x--;
+      x++;
+      let up = false;
+      let down = false;
+      while (x < w && match((row + x) * 4)) {
+        const i = (row + x) * 4;
+        data[i] = fr;
+        data[i + 1] = fg;
+        data[i + 2] = fb;
+        data[i + 3] = 255;
+        if (y > 0) {
+          const m = match((row - w + x) * 4);
+          if (m && !up) {
+            stack.push(x, y - 1);
+            up = true;
+          } else if (!m) up = false;
+        }
+        if (y < h - 1) {
+          const m = match((row + w + x) * 4);
+          if (m && !down) {
+            stack.push(x, y + 1);
+            down = true;
+          } else if (!m) down = false;
+        }
+        x++;
       }
+    }
+    ctx.putImageData(img, 0, 0);
+  };
+
+  const renderStroke = (stroke: Stroke) => {
+    if (stroke.tool === "fill") {
+      floodFill(stroke);
+    } else {
+      // replay the exact sequence the live path paints: initial dot, then
+      // every segment — keeps drawer, observers and undo replays pixel-identical
+      drawDot(stroke);
       for (let i = 1; i < stroke.points.length; i++) {
         drawSegment(stroke, i - 1, i);
       }
@@ -405,13 +613,21 @@ function App() {
   const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawingRef.current) return;
     const live = currentStrokeRef.current;
-    if (!live) return;
+    if (!live || live.tool === "fill") return;
     const pt = toPoint(e);
     const prev = live.points[live.points.length - 1];
     if (pt.x === prev.x && pt.y === prev.y) return;
+    let size = live.size;
+    if (pressure && e.pointerType === "pen" && e.pressure > 0) {
+      size = Math.round(Math.min(40, Math.max(4, 4 + (live.size - 4) * e.pressure)));
+    }
+    if (size !== live.size) pt.size = size;
     live.points.push(pt);
     drawSegment(live, live.points.length - 2, live.points.length - 1);
-    socket.emit("draw_move", { x: pt.x, y: pt.y });
+    socket.emit(
+      "draw_move",
+      pt.size != null ? { x: pt.x, y: pt.y, size: pt.size } : { x: pt.x, y: pt.y },
+    );
   };
 
   const endDraw = () => {
@@ -428,14 +644,24 @@ function App() {
     if (!roomSettings) return null;
     return (
       <>
-        <span className="chip">{roomSettings.maxPlayers} players</span>
-        <span className="chip">{roomSettings.rounds} rounds</span>
-        <span className="chip">{roomSettings.drawTime}s</span>
-        <span className="chip">{roomSettings.wordCount} words</span>
-        <span className="chip">{roomSettings.hints} hints</span>
+        <span className="chip">
+          {t("{n} players").replace("{n}", String(roomSettings.maxPlayers))}
+        </span>
+        <span className="chip">
+          {t("{n} rounds").replace("{n}", String(roomSettings.rounds))}
+        </span>
+        <span className="chip">
+          {t("{n}s").replace("{n}", String(roomSettings.drawTime))}
+        </span>
+        <span className="chip">
+          {t("{n} words").replace("{n}", String(roomSettings.wordCount))}
+        </span>
+        <span className="chip">
+          {t("{n} hints").replace("{n}", String(roomSettings.hints))}
+        </span>
       </>
     );
-  }, [roomSettings]);
+  }, [roomSettings, lang]);
 
   if (!connected) {
     return (
@@ -443,7 +669,7 @@ function App() {
         <div className="logo-big">
           <img src="/img/logo.gif" alt="skribbl.io" />
         </div>
-        <p className="connecting">Connecting...</p>
+        <p className="connecting">{t("Connecting...")}</p>
       </div>
     );
   }
@@ -468,7 +694,7 @@ function App() {
                   type="text"
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder="Enter your name"
+                  placeholder={t("Enter your name")}
                   maxLength={21}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -505,28 +731,28 @@ function App() {
                 </div>
                 <div
                   className="randomize"
-                  title="Randomize your Avatar!"
+                  title={t("Randomize your Avatar!")}
                   onClick={() => setAvatar(randomAvatar())}
                 />
               </div>
               <button
                 className="button-play"
                 disabled={!name.trim()}
-                onClick={() => createRoom(DEFAULT_SETTINGS)}
+                onClick={joinPublic}
               >
-                <span>Play!</span>
+                <span>{t("Play!")}</span>
               </button>
               <button
                 className="button-create"
                 disabled={!name.trim()}
-                onClick={() => setShowSettings(true)}
+                onClick={() => createRoom(DEFAULT_SETTINGS)}
               >
-                <span>Create Private Room</span>
+                <span>{t("Create Private Room")}</span>
               </button>
               <div className="join-room">
                 <input
                   type="text"
-                  placeholder="Room code"
+                  placeholder={t("Room code")}
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -536,14 +762,14 @@ function App() {
                   disabled={!name.trim() || code.trim().length < 6}
                   onClick={joinRoom}
                 >
-                  Join
+                  {t("Join")}
                 </button>
               </div>
               {error && <p className="error">{error}</p>}
             </div>
           </div>
 
-          <div className="bottom">
+          <div className="home-bottom">
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">
               <polygon points="0,0 1,1 0,1" />
             </svg>
@@ -551,7 +777,7 @@ function App() {
               <div className="section-container">
                 <div className="section panel">
                   <img className="icon" src="/img/about.gif" alt="" />
-                  <h2>About</h2>
+                  <h2>{t("About")}</h2>
                   <b>skribbl.io </b>
                   <span>
                     is a free online multiplayer drawing and guessing pictionary
@@ -575,7 +801,7 @@ function App() {
                 </div>
                 <div className="section panel">
                   <img className="icon" src="/img/news.gif" alt="" />
-                  <h2>News</h2>
+                  <h2>{t("News")}</h2>
                   <div className="news">
                     <div className="head">
                       <div className="title">Fresh paint</div>
@@ -627,7 +853,7 @@ function App() {
                 </div>
                 <div className="section panel">
                   <img className="icon" src="/img/how.gif" alt="" />
-                  <h2>How to play</h2>
+                  <h2>{t("How to play")}</h2>
                   <div className="pages">
                     <div className="page active">
                       <img
@@ -655,53 +881,6 @@ function App() {
           </div>
         </div>
 
-        {showSettings && (
-          <div id="modal" className="open">
-            <div className="modal-wrapper">
-              <div className="modal-container">
-                <div className="modal-title">
-                  <div className="text">Create Private Room</div>
-                  <div className="close" onClick={() => setShowSettings(false)}>
-                    &times;
-                  </div>
-                </div>
-                <div className="modal-content">
-                  <div className="settings-grid">
-                    {SETTINGS_FIELDS.map((f) => (
-                      <div className="setting" key={f.key}>
-                        <div className="key">
-                          <img src={`/img/${f.icon}.gif`} alt="" />
-                          <span>{f.label}</span>
-                        </div>
-                        <div className="value">
-                          <select
-                            value={settings[f.key]}
-                            onChange={updateSetting(f.key)}
-                          >
-                            {f.options.map((o) => (
-                              <option key={o} value={o}>
-                                {o}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    className="button-play modal-create"
-                    onClick={() => {
-                      setShowSettings(false);
-                      createRoom(settings);
-                    }}
-                  >
-                    <span>Create!</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </>
     );
   }
@@ -710,19 +889,102 @@ function App() {
     <div className="game">
       <header className="topbar">
         <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
-        <span className="room-badge">Room {roomId}</span>
+        <span className="room-badge">
+          {t("Room")} {roomId}
+        </span>
         <span className="chips">{settingsChips}</span>
+        <select
+          className="lang-select"
+          value={lang}
+          onChange={(e) => setLang(e.target.value)}
+        >
+          {LANGUAGES.map(([v, n]) => (
+            <option key={v} value={v}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <button
+          className="gear"
+          title={t("Settings")}
+          onClick={() => setShowSettings(true)}
+        >
+          <img src="/img/settings.gif" alt={t("Settings")} />
+        </button>
         <button
           className="button-leave"
           onClick={() => window.location.reload()}
         >
-          Leave
+          {t("Leave")}
         </button>
       </header>
 
-      <div className="shell">
+      {showSettings && (
+        <div id="modal" className="open">
+          <div className="modal-wrapper">
+            <div className="modal-container">
+              <div className="modal-title">
+                <div className="text">{t("Settings")}</div>
+                <div className="close" onClick={() => setShowSettings(false)}>
+                  &times;
+                </div>
+              </div>
+              <div className="modal-content">
+                <div className="settings-grid">
+                  {SETTINGS_FIELDS.map((f) => (
+                    <div className="setting" key={f.key}>
+                      <div className="key">
+                        <img src={`/img/${f.icon}.gif`} alt="" />
+                        <span>{t(f.label)}</span>
+                      </div>
+                      <div className="value">
+                        <select
+                          value={(roomSettings ?? DEFAULT_SETTINGS)[f.key]}
+                          onChange={updateRoomSetting(f.key)}
+                          disabled={!isHost || started}
+                        >
+                          {f.options.map((o) => (
+                            <option key={o} value={o}>
+                              {o}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="setting">
+                    <div className="key">
+                      <span>{t("Pressure sensitivity")}</span>
+                    </div>
+                    <div className="value">
+                      <select
+                        value={pressure ? "1" : "0"}
+                        onChange={(e) => {
+                          const on = e.target.value === "1";
+                          setPressure(on);
+                          window.localStorage.setItem(
+                            "pressure",
+                            on ? "1" : "0",
+                          );
+                        }}
+                      >
+                        <option value="1">{t("On")}</option>
+                        <option value="0">{t("Off")}</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className={`shell${started ? " fit" : ""}`}>
         <aside className="panel players-panel">
-          <h3>Players ({players.length})</h3>
+          <h3>
+            {t("Players")} ({players.length})
+          </h3>
           <ul className="players">
             {players.map((p) => (
               <li key={p.id} className={p.id === selfId ? "me" : ""}>
@@ -731,7 +993,7 @@ function App() {
                 </div>
                 <span className="pname">{p.name}</span>
                 <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
-                  {p.isReady ? "✓ ready" : "not ready"}
+                  {p.isReady ? t("✓ ready") : t("not ready")}
                 </span>
               </li>
             ))}
@@ -742,7 +1004,7 @@ function App() {
                 className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
                 onClick={toggleReady}
               >
-                {me?.isReady ? "Ready ✓" : "Ready up"}
+                {me?.isReady ? t("Ready ✓") : t("Ready up")}
               </button>
               {isHost && (
                 <button
@@ -750,20 +1012,20 @@ function App() {
                   onClick={startGame}
                   disabled={!allReady}
                 >
-                  Start!
+                  {t("Start!")}
                 </button>
               )}
               {!isHost && (
                 <p className="hint">
                   {allReady
-                    ? "Waiting for the host to start..."
-                    : "Waiting for players to ready up"}
+                    ? t("Waiting for the host to start...")
+                    : t("Waiting for players to ready up")}
                 </p>
               )}
             </div>
           )}
           <div className="invite">
-            <div className="invite-text">Invite your friends!</div>
+            <div className="invite-text">{t("Invite your friends!")}</div>
             <div className="input-container">
               <input
                 id="invite-input"
@@ -772,47 +1034,52 @@ function App() {
                 onFocus={(e) => e.currentTarget.select()}
               />
               <div className="link-overlay">
-                <span>Hover over me to see the invite link!</span>
+                <span>{t("Hover over me to see the invite link!")}</span>
               </div>
             </div>
             <button className="copy-invite" onClick={copyInvite}>
-              {copied ? "Copied!" : "Copy"}
+              {copied ? t("Copied!") : t("Copy")}
             </button>
           </div>
         </aside>
 
-        <section className="board">
+        <section className={`board${started ? " with-canvas" : ""}`}>
           {started ? (
             <canvas
               ref={canvasRef}
               className="game-canvas"
               width={800}
               height={600}
+              style={{
+                cursor:
+                  tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
+              }}
               onPointerDown={startDraw}
               onPointerMove={moveDraw}
               onPointerUp={endDraw}
               onLostPointerCapture={endDraw}
+              onContextMenu={(e) => e.preventDefault()}
             />
           ) : (
             <div className="board-placeholder">
-              <p className="board-title">Lobby</p>
+              <p className="board-title">{t("Lobby")}</p>
               <p className="hint">
                 {isHost
-                  ? "You are the host — ready up and press Start!"
-                  : "The game begins once everyone is ready"}
+                  ? t("You are the host — ready up and press Start!")
+                  : t("The game begins once everyone is ready")}
               </p>
             </div>
           )}
         </section>
 
         <aside className="panel chat-panel">
-          <h3>Chat</h3>
+          <h3>{t("Chat")}</h3>
           <div className="chat-log">
-            <p className="hint">Guesses and chat will appear here.</p>
+            <p className="hint">{t("Guesses and chat will appear here.")}</p>
           </div>
           <input
             className="chat-input"
-            placeholder="Type your guess here..."
+            placeholder={t("Type your guess here...")}
             maxLength={100}
             disabled
           />
@@ -823,9 +1090,30 @@ function App() {
         <footer className="toolbar">
           <div
             className="color-preview"
-            style={{ background: colorRgb(colorIdx) }}
-          />
-          <div className="colors" title="Pick a color!">
+            title={t("Left-/Rightclick to choose a color!")}
+            onClick={() => {
+              setColorIdx(secondaryIdx);
+              setSecondaryIdx(colorIdx);
+            }}
+          >
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              <polygon
+                points="0,0 0,1 1,1 1,0"
+                style={{ fill: colorRgb(colorIdx) }}
+              />
+            </svg>
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              <polygon
+                points="0.85,0 1,0 1,1 0.15,1"
+                style={{ fill: colorRgb(secondaryIdx) }}
+              />
+            </svg>
+          </div>
+          <div
+            className="colors"
+            title={t("Left-/Rightclick to choose a color!")}
+            onContextMenu={(e) => e.preventDefault()}
+          >
             <div className="top">
               {COLOR_TOP.map((i) => (
                 <div
@@ -834,6 +1122,10 @@ function App() {
                   style={{ background: colorRgb(i) }}
                   title={COLOR_NAMES[i]}
                   onClick={() => setColorIdx(i)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSecondaryIdx(i);
+                  }}
                 />
               ))}
             </div>
@@ -845,6 +1137,10 @@ function App() {
                   style={{ background: colorRgb(i) }}
                   title={COLOR_NAMES[i]}
                   onClick={() => setColorIdx(i)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSecondaryIdx(i);
+                  }}
                 />
               ))}
             </div>
@@ -875,7 +1171,7 @@ function App() {
             )}
             <div
               className="size-preview"
-              title="Click to change brush size!"
+              title={t("Click to change brush size!")}
               onClick={() => setSizesOpen((o) => !o)}
             >
               <span
@@ -887,22 +1183,40 @@ function App() {
               />
             </div>
           </div>
+          <div className="toolbar-tools">
+            <div
+              className={`tool clickable ${tool === "brush" ? "selected" : ""}`}
+              title={t("Brush (B)")}
+              onClick={() => setTool("brush")}
+            >
+              <div className="icon" style={{ backgroundImage: "url(/img/pen.gif)" }} />
+              <div className="key">B</div>
+            </div>
+            <div
+              className={`tool clickable ${tool === "fill" ? "selected" : ""}`}
+              title={t("Fill (F)")}
+              onClick={() => setTool("fill")}
+            >
+              <div className="icon" style={{ backgroundImage: "url(/img/fill.gif)" }} />
+              <div className="key">F</div>
+            </div>
+          </div>
           <div className="toolbar-actions">
             <button
               className="tool-btn"
-              title="Undo last stroke"
+              title={t("Undo last stroke")}
               disabled={!started}
               onClick={undoStroke}
             >
-              <img src="/img/undo.gif" alt="Undo" />
+              <img src="/img/undo.gif" alt={t("Undo")} />
             </button>
             <button
               className="tool-btn"
-              title="Clear canvas"
+              title={t("Clear canvas")}
               disabled={!started}
               onClick={clearCanvas}
             >
-              <img src="/img/clear.gif" alt="Clear" />
+              <img src="/img/clear.gif" alt={t("Clear")} />
             </button>
           </div>
         </footer>

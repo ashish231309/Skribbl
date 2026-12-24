@@ -2,13 +2,14 @@
 import { Server, Socket } from "socket.io";
 import { Room, generateRoomCode } from "./room";
 import { Player } from "./player";
-import { validateSettings } from "./settings";
+import { DEFAULT_SETTINGS, validateSettings } from "./settings";
 import { RoomSettings, Stroke } from "./types";
 
 interface CreateRoomPayload {
   hostName: string;
   settings?: Partial<RoomSettings>;
   avatar?: number[];
+  isPublic?: boolean;
 }
 
 interface JoinRoomPayload {
@@ -46,6 +47,7 @@ interface DrawStartPayload {
 interface DrawPointPayload {
   x?: unknown;
   y?: unknown;
+  size?: unknown;
 }
 
 export class MessageHandler {
@@ -62,6 +64,12 @@ export class MessageHandler {
     );
     socket.on("join_room", (payload: JoinRoomPayload, ack) =>
       this.handleJoinRoom(socket, payload, ack),
+    );
+    socket.on("join_public", (payload: JoinRoomPayload, ack) =>
+      this.handleJoinPublic(socket, payload, ack),
+    );
+    socket.on("update_settings", (payload: unknown, ack) =>
+      this.handleUpdateSettings(socket, payload, ack),
     );
     socket.on("player_ready", (payload: ReadyPayload) =>
       this.handlePlayerReady(socket, payload),
@@ -99,7 +107,7 @@ export class MessageHandler {
     this.leaveCurrentRoom(socket);
     let id = generateRoomCode();
     while (this.rooms.has(id)) id = generateRoomCode();
-    const room = new Room(id, settings);
+    const room = new Room(id, settings, Boolean(payload?.isPublic));
     const player = room.addPlayer(socket.id, name, payload.avatar);
     this.rooms.set(id, room);
     this.membership.set(socket.id, id);
@@ -160,6 +168,83 @@ export class MessageHandler {
       settings: room.settings,
       selfId: socket.id,
     });
+  }
+
+  // Play!: join a random open public room, or create one (PDF "public room" feature)
+  private handleJoinPublic(
+    socket: Socket,
+    payload: JoinRoomPayload,
+    ack?: (res: JoinAck) => void,
+  ): void {
+    const name = String(payload?.playerName ?? "").trim();
+    if (!name) {
+      ack?.({ ok: false, error: "Enter a name" });
+      return;
+    }
+    this.leaveCurrentRoom(socket);
+    const open = [...this.rooms.values()].filter(
+      (r) => r.isPublic && !r.isFull,
+    );
+    open.sort((a, b) => a.players.size - b.players.size); // least crowded first
+    let room = open[open.length -1]; // newest among the least crowded
+    let created = false;
+    if (!room) {
+      let id = generateRoomCode();
+      while (this.rooms.has(id)) id = generateRoomCode();
+      room = new Room(id, DEFAULT_SETTINGS, true);
+      this.rooms.set(id, room);
+      created = true;
+    }
+    const player = room.addPlayer(socket.id, name, payload.avatar);
+    this.membership.set(socket.id, room.id);
+    socket.join(room.id);
+    if (!created) {
+      socket.to(room.id).emit("player_joined", {
+        player: player.toPublic(),
+        players: this.playerList(room),
+      });
+    }
+    ack?.({
+      ok: true,
+      roomId: room.id,
+      players: this.playerList(room),
+      settings: room.settings,
+      selfId: socket.id,
+    });
+  }
+
+  // host edits room settings from the in-game gear modal, lobby only
+  private handleUpdateSettings(
+    socket: Socket,
+    payload: unknown,
+    ack?: (res: { ok: boolean; settings?: RoomSettings; error?: string }) => void,
+  ): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    if (!room) {
+      ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    const player = room.getPlayer(socket.id);
+    if (!player?.isHost) {
+      ack?.({ ok: false, error: "Only the host can change settings" });
+      return;
+    }
+    if (room.game) {
+      ack?.({ ok: false, error: "Settings are locked once the game has started" });
+      return;
+    }
+    const incoming = (payload as { settings?: unknown })?.settings;
+    const { settings, error } = validateSettings(
+      incoming as Partial<Record<string, unknown>> | undefined,
+    );
+    if (error) {
+      ack?.({ ok: false, error });
+      return;
+    }
+    room.settings = settings;
+    this.io.to(room.id).emit("settings_updated", { settings });
+    ack?.({ ok: true, settings });
   }
 
   private handleDisconnect(socket: Socket): void {
@@ -266,11 +351,12 @@ export class MessageHandler {
       typeof payload?.color === "string" && payload.color.length <= 64
         ? payload.color
         : "rgb(0,0,0)";
+    const rawTool = payload?.tool;
     const stroke: Stroke = {
       points: [{ x, y }],
       color,
       size: Number.isFinite(size) ? Math.min(120, Math.max(1, size)) : 10,
-      tool: payload?.tool === "eraser" ? "eraser" : "brush",
+      tool: rawTool === "eraser" || rawTool === "fill" ? rawTool : "brush",
     };
     this.liveStrokes.set(socket.id, stroke);
     this.io.to(roomId).emit("draw_data", {
@@ -287,7 +373,11 @@ export class MessageHandler {
     const x = Number(payload?.x);
     const y = Number(payload?.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const point = { x, y };
+    const point: { x: number; y: number; size?: number } = { x, y };
+    const size = Number(payload?.size);
+    if (Number.isFinite(size)) {
+      point.size = Math.min(120, Math.max(1, size)); // pen-pressure width
+    }
     stroke.points.push(point);
     this.io.to(roomId).emit("draw_data", {
       playerId: socket.id,
