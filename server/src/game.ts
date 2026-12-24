@@ -11,6 +11,9 @@ export class Game {
   guessedPlayers = new Set<string>();
   roundEndAt = 0; // feature11: epoch ms when the draw timer expires
   private timer: NodeJS.Timeout | null = null;
+  // feature15: scheduled hint reveals + the letters already shown this round
+  hintTimers: NodeJS.Timeout[] = [];
+  revealedLetters = new Set<string>();
 
   constructor(readonly settings: RoomSettings) {}
 
@@ -48,6 +51,7 @@ export class Game {
   endRound(): void {
     this.phase = "round_end";
     this.stopTimer();
+    this.clearHints();
   }
 
   // clear round-scoped state before a new round starts
@@ -57,6 +61,14 @@ export class Game {
     this.strokes = [];
     this.guessedPlayers.clear();
     this.stopTimer();
+    this.clearHints();
+  }
+
+  // feature15: pending hint timers die with their round
+  clearHints(): void {
+    for (const t of this.hintTimers) clearTimeout(t);
+    this.hintTimers = [];
+    this.revealedLetters.clear();
   }
 
   stopTimer(): void {

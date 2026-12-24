@@ -416,6 +416,39 @@ export class MessageHandler {
     game.startDrawTimer(room.settings.drawTime, () =>
       this.endRound(room, game, "time"),
     );
+    // feature15: timed hint reveals — settings.hints letters spread across
+    // the round (reveal k at drawTime × k/(N+1), so never at 0% or 100%),
+    // each revealing one random not-yet-revealed letter at every position
+    // it occurs (original Ma=13 payload = hint pairs)
+    const hintCount = room.settings.hints;
+    for (let k = 1; k <= hintCount; k++) {
+      const delay = Math.round(
+        (room.settings.drawTime * 1000 * k) / (hintCount + 1),
+      );
+      game.hintTimers.push(
+        setTimeout(() => this.revealHint(room.id, game), delay),
+      );
+    }
+  }
+
+  // feature15: fire one scheduled hint (guards: the same game, still drawing)
+  private revealHint(roomId: string, game: Game): void {
+    const room = this.rooms.get(roomId);
+    if (!room || room.game !== game || game.phase !== "drawing") return;
+    const word = game.word;
+    const candidates = [...new Set(word.toLowerCase().split(""))].filter(
+      (ch) => ch !== " " && !game.revealedLetters.has(ch),
+    );
+    if (candidates.length === 0) return;
+    const letter = candidates[Math.floor(Math.random() * candidates.length)];
+    game.revealedLetters.add(letter);
+    const hints: { index: number; letter: string }[] = [];
+    for (let i = 0; i < word.length; i++) {
+      if (word[i].toLowerCase() === letter) {
+        hints.push({ index: i, letter: word[i] });
+      }
+    }
+    this.io.to(roomId).emit("hint", { hints });
   }
 
   // feature11: seat-order rotation — the player after `afterId` (wrap-around);

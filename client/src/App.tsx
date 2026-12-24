@@ -215,6 +215,8 @@ function App() {
   // feature13: after a correct guess the guesser sees the full word in the
   // hint slots (original ga() fills the blanks)
   const [revealedWord, setRevealedWord] = useState("");
+  // feature15: letters revealed over time by the server's hint events
+  const [hintMap, setHintMap] = useState<Record<number, string>>({});
   const [wordOptions, setWordOptions] = useState<string[]>([]);
   const [myWord, setMyWord] = useState(""); // the drawer's chosen word
   const [wordLength, setWordLength] = useState(0); // guessers only: blank count
@@ -357,6 +359,7 @@ function App() {
       guessedRef.current = new Set();
       setGuessedIds(new Set());
       setRevealedWord("");
+      setHintMap({});
       drawerIdRef.current = data.drawerId;
       // feature12: "$ is drawing now!" system line (original chat notice)
       const drawer = playersRef.current.find((p) => p.id === data.drawerId);
@@ -459,6 +462,15 @@ function App() {
       });
       if (data.word && data.playerId === socket.id) setRevealedWord(data.word);
     };
+    // feature15: timed hints — one letter per event, shown in every slot it
+    // occupies (original Ma=13 → ma() fills the hint elements)
+    const onHint = (data: { hints: { index: number; letter: string }[] }) => {
+      setHintMap((prev) => {
+        const next = { ...prev };
+        for (const h of data.hints) next[h.index] = h.letter;
+        return next;
+      });
+    };
     const onChatSpam = () =>
       pushChat({
         playerId: "",
@@ -475,6 +487,7 @@ function App() {
     socket.on("chat_message", onChatMessage);
     socket.on("chat_spam", onChatSpam);
     socket.on("guess_result", onGuessResult);
+    socket.on("hint", onHint);
     socket.on("start_game", onStart);
     socket.on("round_start", onRoundStart);
     socket.on("word_chosen", onWordChosen);
@@ -493,6 +506,7 @@ function App() {
       socket.off("chat_message", onChatMessage);
       socket.off("chat_spam", onChatSpam);
       socket.off("guess_result", onGuessResult);
+      socket.off("hint", onHint);
       socket.off("start_game", onStart);
       socket.off("round_start", onRoundStart);
       socket.off("word_chosen", onWordChosen);
@@ -1302,14 +1316,21 @@ function App() {
               style={{ display: showHints ? "" : "none" }}
             >
               <div className="container">
-                {Array.from({ length: wordLength }, (_, i) => (
-                  <div
-                    className={`hint${revealedWord ? " uncover" : ""}`}
-                    key={i}
-                  >
-                    {revealedWord ? (revealedWord[i] ?? "_") : "_"}
-                  </div>
-                ))}
+                {Array.from({ length: wordLength }, (_, i) => {
+                  // feature15: a slot shows the full-word reveal (f13), else
+                  // the timed hint letter, else the blank
+                  const letter = revealedWord
+                    ? (revealedWord[i] ?? "_")
+                    : (hintMap[i] ?? "_");
+                  return (
+                    <div
+                      className={`hint${letter !== "_" ? " uncover" : ""}`}
+                      key={i}
+                    >
+                      {letter}
+                    </div>
+                  );
+                })}
                 {wordLength > 0 && !revealedWord && (
                   <span className="word-length">{wordLength}</span>
                 )}
