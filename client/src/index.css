@@ -986,9 +986,13 @@ select:disabled {
   display: block;
   background: #fff;
   /* parity: original canvas { width: 100%; height: auto } — scales with
-     the column (the 800px buffer only sets the drawing resolution) */
+     the column (the 800px buffer only sets the drawing resolution).
+     max-height: the canvas must never overflow the board on wide-short
+     viewports (the overflow used to center-clip it and let the toolbar
+     sit on top of the lower canvas, swallowing right-click draws). */
   width: 100%;
   height: auto;
+  max-height: 100%;
   aspect-ratio: 4 / 3;
   border-radius: var(--BORDER_RADIUS);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);

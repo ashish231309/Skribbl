@@ -1,0 +1,14 @@
+# Render web service definition — one service serves the API (Socket.IO)
+# and the built client from the same origin, which is what makes native
+# WebSocket work (Vercel/Netlify would need a separate backend).
+services:
+  - type: web
+    name: skribbl
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Render injects PORT itself; the server reads process.env.PORT.
