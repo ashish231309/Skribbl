@@ -104,6 +104,7 @@ export class MessageHandler {
     socket.on("canvas_clear", () => this.handleCanvasClear(socket));
     socket.on("draw_undo", () => this.handleDrawUndo(socket));
     socket.on("chat", (payload: ChatPayload) => this.handleChat(socket, payload));
+    socket.on("guess", (payload: ChatPayload) => this.handleGuess(socket, payload));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -561,6 +562,22 @@ export class MessageHandler {
 
   // feature12: chat — any member, any phase; the original rate-limits
   // floods and answers the sender only with a "Spam detected!" notice
+  // feature12/13: shared rate limit — floods answer the SENDER only with
+  // chat_spam (the original id32 notice); false = the message was dropped
+  private limitInput(socket: Socket): boolean {
+    const now = Date.now();
+    const times = (this.chatTimes.get(socket.id) ?? []).filter(
+      (t) => now - t < 2000,
+    );
+    times.push(now);
+    this.chatTimes.set(socket.id, times);
+    if (times.length > 5) {
+      socket.emit("chat_spam", {});
+      return false;
+    }
+    return true;
+  }
+
   private handleChat(socket: Socket, payload: ChatPayload): void {
     const roomId = this.membership.get(socket.id);
     if (!roomId) return;
@@ -572,20 +589,67 @@ export class MessageHandler {
       .trim()
       .slice(0, 200);
     if (!text) return;
-    const now = Date.now();
-    const times = (this.chatTimes.get(socket.id) ?? []).filter(
-      (t) => now - t < 2000,
-    );
-    times.push(now);
-    this.chatTimes.set(socket.id, times);
-    if (times.length > 5) {
-      socket.emit("chat_spam", {});
-      return;
-    }
+    if (!this.limitInput(socket)) return;
     this.io.to(roomId).emit("chat_message", {
       playerId: socket.id,
       playerName: player.name,
       text,
     });
+  }
+
+  // feature13: guesses — the client sends `guess` for everything typed while
+  // the drawing phase runs (original: one Na=30 pipeline, the server
+  // converts matches). A correct answer marks the player as guessed and
+  // notifies the room; everything else (wrong guess, drawer chat, already-
+  // guessed player, other phases) falls through to the chat pipeline with
+  // the original's per-viewer visibility filtered on the client (Ba()).
+  private handleGuess(socket: Socket, payload: ChatPayload): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const player = room.getPlayer(socket.id);
+    if (!player) return;
+    const text = String(payload?.text ?? "")
+      .trim()
+      .slice(0, 200);
+    if (!text) return;
+    if (!this.limitInput(socket)) return;
+    const game = room.game;
+    const correct =
+      !!game &&
+      game.phase === "drawing" &&
+      socket.id !== game.drawerId &&
+      !game.guessedPlayers.has(socket.id) &&
+      text.toLowerCase() === game.word.trim().toLowerCase();
+    if (!correct || !game) {
+      this.io.to(roomId).emit("chat_message", {
+        playerId: socket.id,
+        playerName: player.name,
+        text,
+      });
+      return;
+    }
+    game.guessedPlayers.add(socket.id);
+    const base = {
+      correct: true as const,
+      playerId: socket.id,
+      playerName: player.name,
+    };
+    // everyone learns who guessed; only the guesser receives the word
+    // (original Da={id,word}, used solely by the guesser to fill hints)
+    socket.to(roomId).emit("guess_result", base);
+    socket.emit("guess_result", { ...base, word: game.word });
+    // every non-drawer has guessed → the round ends early (original reason
+    // B → "Everyone guessed the word!")
+    const guessers = this.playerList(room).filter(
+      (p) => p.id !== game.drawerId,
+    );
+    if (
+      guessers.length > 0 &&
+      guessers.every((p) => game.guessedPlayers.has(p.id))
+    ) {
+      this.endRound(room, game, "all_guessed");
+    }
   }
 }

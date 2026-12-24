@@ -207,6 +207,14 @@ function App() {
     "lobby" | "word_select" | "drawing" | "round_end" | "game_over"
   >("lobby");
   const [drawerId, setDrawerId] = useState("");
+  // feature13: players who found the word (green rows, chat opens up);
+  // ref mirrors keep the once-registered socket handlers current
+  const [guessedIds, setGuessedIds] = useState<ReadonlySet<string>>(new Set());
+  const guessedRef = useRef<Set<string>>(new Set());
+  const drawerIdRef = useRef("");
+  // feature13: after a correct guess the guesser sees the full word in the
+  // hint slots (original ga() fills the blanks)
+  const [revealedWord, setRevealedWord] = useState("");
   const [wordOptions, setWordOptions] = useState<string[]>([]);
   const [myWord, setMyWord] = useState(""); // the drawer's chosen word
   const [wordLength, setWordLength] = useState(0); // guessers only: blank count
@@ -230,6 +238,7 @@ function App() {
     text: string;
     system?: boolean;
     color?: string;
+    guessed?: boolean; // feature13: "$ guessed the word!" line (green + bg)
   };
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -343,6 +352,12 @@ function App() {
       drawTimeRef.current = data.drawTime;
       setTimeLeft(data.drawTime); // full time shown while the word is picked
       setRoundEndInfo(null);
+      // feature13: a fresh round resets guessed state and word reveals
+      // (original Fa(all,false) on round_start)
+      guessedRef.current = new Set();
+      setGuessedIds(new Set());
+      setRevealedWord("");
+      drawerIdRef.current = data.drawerId;
       // feature12: "$ is drawing now!" system line (original chat notice)
       const drawer = playersRef.current.find((p) => p.id === data.drawerId);
       pushChat({
@@ -357,6 +372,7 @@ function App() {
     const onWordChosen = (data: { drawerId: string; wordLength: number }) => {
       setPhase("drawing");
       setDrawerId(data.drawerId);
+      drawerIdRef.current = data.drawerId;
       setWordLength(data.wordLength);
       setTimeLeft(drawTimeRef.current); // #game-clock counts down from here
     };
@@ -384,12 +400,48 @@ function App() {
       playerId: string;
       playerName: string;
       text: string;
-    }) =>
+    }) => {
+      // feature13: original Ba() visibility — players who know the word
+      // (drawer + guessed) chat among themselves and are hidden from those
+      // still guessing; the room owner sees everything
+      const me = socket.id;
+      const iAmDrawer = !!me && drawerIdRef.current === me;
+      const iGuessed = !!me && guessedRef.current.has(me);
+      const iAmHost =
+        playersRef.current.find((p) => p.id === me)?.isHost === true;
+      const senderKnowsWord =
+        data.playerId === drawerIdRef.current ||
+        guessedRef.current.has(data.playerId);
+      if (!(iAmDrawer || iGuessed || iAmHost || !senderKnowsWord)) return;
       pushChat({
         playerId: data.playerId,
         playerName: data.playerName,
         text: data.text,
       });
+    };
+    // feature13: a correct guess — green system line, guessed player rows,
+    // and the full word revealed to the guesser only
+    const onGuessResult = (data: {
+      correct: boolean;
+      playerId: string;
+      playerName: string;
+      word?: string;
+    }) => {
+      if (!data.correct) return; // wrong guesses travel as chat instead
+      const next = new Set(guessedRef.current);
+      next.add(data.playerId);
+      guessedRef.current = next;
+      setGuessedIds(next);
+      pushChat({
+        playerId: "",
+        playerName: "",
+        text: tAt("$ guessed the word!", data.playerName),
+        system: true,
+        guessed: true,
+        color: "var(--COLOR_CHAT_TEXT_GUESSED)",
+      });
+      if (data.word && data.playerId === socket.id) setRevealedWord(data.word);
+    };
     const onChatSpam = () =>
       pushChat({
         playerId: "",
@@ -405,6 +457,7 @@ function App() {
     socket.on("player_ready", onPlayers);
     socket.on("chat_message", onChatMessage);
     socket.on("chat_spam", onChatSpam);
+    socket.on("guess_result", onGuessResult);
     socket.on("start_game", onStart);
     socket.on("round_start", onRoundStart);
     socket.on("word_chosen", onWordChosen);
@@ -422,6 +475,7 @@ function App() {
       socket.off("player_ready", onPlayers);
       socket.off("chat_message", onChatMessage);
       socket.off("chat_spam", onChatSpam);
+      socket.off("guess_result", onGuessResult);
       socket.off("start_game", onStart);
       socket.off("round_start", onRoundStart);
       socket.off("word_chosen", onWordChosen);
@@ -1104,7 +1158,9 @@ function App() {
   const reasonText =
     roundEndInfo?.reason === "drawer_left"
       ? t("The drawer left the game!")
-      : t("Time is up!");
+      : roundEndInfo?.reason === "all_guessed"
+        ? t("Everyone guessed the word!")
+        : t("Time is up!");
   const winnerNames = winners.map((w) => w.name).join(", ");
   const standings = [...players].sort((a, b) => b.score - a.score);
 
@@ -1230,11 +1286,14 @@ function App() {
             >
               <div className="container">
                 {Array.from({ length: wordLength }, (_, i) => (
-                  <div className="hint" key={i}>
-                    _
+                  <div
+                    className={`hint${revealedWord ? " uncover" : ""}`}
+                    key={i}
+                  >
+                    {revealedWord ? (revealedWord[i] ?? "_") : "_"}
                   </div>
                 ))}
-                {wordLength > 0 && (
+                {wordLength > 0 && !revealedWord && (
                   <span className="word-length">{wordLength}</span>
                 )}
               </div>
@@ -1250,7 +1309,10 @@ function App() {
           </h3>
           <ul className="players">
             {players.map((p) => (
-              <li key={p.id} className={p.id === selfId ? "me" : ""}>
+              <li
+                key={p.id}
+                className={`${p.id === selfId ? "me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
+              >
                 <div className="player-avatar">
                   <Avatar data={p.avatar} owner={p.isHost} />
                 </div>
@@ -1424,6 +1486,7 @@ function App() {
               chat.map((m) => (
                 <p
                   key={m.key}
+                  className={m.guessed ? "guessed" : ""}
                   style={{
                     color: m.system
                       ? m.color
@@ -1449,7 +1512,12 @@ function App() {
             onSubmit={(e) => {
               e.preventDefault();
               const text = chatInput.trim();
-              if (text) socket.emit("chat", { text });
+              if (text) {
+                // feature13: while the drawing runs every line travels as a
+                // guess (original: one pipeline, the server converts matches)
+                if (phase === "drawing") socket.emit("guess", { text });
+                else socket.emit("chat", { text });
+              }
               setChatInput("");
             }}
           >

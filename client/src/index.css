@@ -898,14 +898,17 @@ select:disabled {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* parity: original #game-toolbar { gap: --BORDER_GAP; height: --UNIT;
+     no padding } — exactly one unit tall, icons flush inside the box */
+  gap: var(--BORDER_GAP);
+  height: var(--UNIT);
   justify-content: flex-start;
   background: #fff;
   /* parity: the original toolbar sits in the canvas column only
      (grid-area: tools) — 200px players + gap left, 300px chat + gap right */
   margin: 0 calc(300px + var(--BORDER_GAP)) var(--BORDER_GAP)
     calc(200px + var(--BORDER_GAP));
-  padding: 8px 14px;
+  padding: 0;
   border-radius: var(--BORDER_RADIUS);
 }
 
@@ -1618,4 +1621,99 @@ select:disabled {
 .players {
   overflow-y: auto;
   min-height: 0;
+}
+
+/* feature13 fix: below 1166px the single-row toolbar no longer fits the
+   canvas column — the original wraps it into a two-row grid
+   (same media query and areas as #game-toolbar there) */
+@media (min-aspect-ratio: 1) and (max-width: 1166px) {
+  .toolbar {
+    display: grid;
+    height: calc(var(--UNIT) * 2 + var(--BORDER_GAP));
+    gap: var(--BORDER_GAP);
+    grid-template-columns: var(--UNIT) 1fr 1fr var(--UNIT);
+    grid-template-rows: var(--UNIT) var(--UNIT);
+    grid-template-areas:
+      "preview colors colors sizes"
+      "tools   tools   actions actions";
+    align-items: stretch;
+  }
+
+  .color-preview {
+    grid-area: preview;
+  }
+
+  .colors {
+    grid-area: colors;
+    height: 100%;
+  }
+
+  .sizes {
+    grid-area: sizes;
+  }
+
+  .toolbar-tools {
+    grid-area: tools;
+  }
+
+  .toolbar-actions {
+    grid-area: actions;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- feature13: guessed state (original colors + animations) ---------- */
+:root {
+  --COLOR_CHAT_BG_GUESSED_BASE: #e7ffdf;
+  --COLOR_CHAT_BG_GUESSED_ALT: #cfffbd;
+  --COLOR_PLAYER_BG_GUESSED_BASE: #5bdd4a;
+  --COLOR_PLAYER_BG_GUESSED_ALT: #48c737;
+  --COLOR_PLAYER_ME_GUESSED: #0048b5;
+}
+
+/* "$ guessed the word!" chat line */
+.chat-log p.guessed {
+  background-color: var(--COLOR_CHAT_BG_GUESSED_BASE);
+}
+
+.chat-log p.guessed:nth-child(even) {
+  background-color: var(--COLOR_CHAT_BG_GUESSED_ALT);
+}
+
+/* players who found the word turn green (original .player.guessed) */
+.players li.guessed {
+  background: var(--COLOR_PLAYER_BG_GUESSED_BASE);
+}
+
+.players li.guessed:nth-child(even) {
+  background: var(--COLOR_PLAYER_BG_GUESSED_ALT);
+}
+
+.players li.guessed.me {
+  color: var(--COLOR_PLAYER_ME_GUESSED);
+}
+
+/* hint letters popping in when the word is revealed (original
+   hint_uncover) */
+.hints .container .hint.uncover {
+  animation: hint_uncover 0.8s ease-in-out 1;
+}
+
+@keyframes hint_uncover {
+  0%,
+  100% {
+    color: #000;
+    transform: translateY(0);
+  }
+  10% {
+    color: #ffa844;
+    transform: scale(1.35) translateY(-8px);
+  }
+  25% {
+    transform: translateY(3px);
+  }
+  37% {
+    transform: translateY(0);
+  }
 }
