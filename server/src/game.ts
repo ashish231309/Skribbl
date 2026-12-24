@@ -9,7 +9,7 @@ export class Game {
   wordOptions: string[] = [];
   strokes: Stroke[] = [];
   guessedPlayers = new Set<string>();
-  timeLeft =0;
+  roundEndAt = 0; // feature11: epoch ms when the draw timer expires
   private timer: NodeJS.Timeout | null = null;
 
   constructor(readonly settings: RoomSettings) {}
@@ -30,20 +30,40 @@ export class Game {
     this.phase = "drawing";
   }
 
+  // feature11: the authoritative draw timer — starts when the word is chosen
+  // and expires into endRound("time")
+  startDrawTimer(seconds: number, onExpire: () => void): void {
+    this.stopTimer();
+    this.roundEndAt = Date.now() + seconds * 1000;
+    this.timer = setTimeout(onExpire, seconds * 1000);
+  }
+
+  // remaining seconds of the current drawing phase (0 outside drawing)
+  getTimeLeft(): number {
+    if (this.phase !== "drawing" || !this.roundEndAt) return 0;
+    return Math.max(0, Math.ceil((this.roundEndAt - Date.now()) / 1000));
+  }
+
+  // feature11: the round is over — enter the reveal phase, stop the timer
+  endRound(): void {
+    this.phase = "round_end";
+    this.stopTimer();
+  }
+
   // clear round-scoped state before a new round starts
   reset(): void {
     this.word = "";
     this.wordOptions = [];
     this.strokes = [];
     this.guessedPlayers.clear();
-    this.timeLeft =0;
     this.stopTimer();
   }
 
   stopTimer(): void {
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
+    this.roundEndAt = 0;
   }
 }

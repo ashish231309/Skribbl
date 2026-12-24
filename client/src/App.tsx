@@ -188,11 +188,24 @@ function App() {
   const [selfId, setSelfId] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   // feature10: turn state — who draws and whether the word was chosen yet
-  const [phase, setPhase] = useState<"lobby" | "word_select" | "drawing">("lobby");
+  const [phase, setPhase] = useState<
+    "lobby" | "word_select" | "drawing" | "round_end" | "game_over"
+  >("lobby");
   const [drawerId, setDrawerId] = useState("");
   const [wordOptions, setWordOptions] = useState<string[]>([]);
   const [myWord, setMyWord] = useState(""); // the drawer's chosen word
   const [wordLength, setWordLength] = useState(0); // guessers only: blank count
+  // feature11: round counter, countdown and reveal state
+  const [round, setRound] = useState({ value: 1, total: 1 });
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [roundEndInfo, setRoundEndInfo] = useState<{
+    word: string;
+    reason: string;
+  } | null>(null);
+  const [winners, setWinners] = useState<
+    { playerId: string; name: string; score: number }[]
+  >([]);
+  const drawTimeRef = useRef(80);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -246,18 +259,44 @@ function App() {
     const onRoundStart = (data: {
       drawerId: string;
       wordOptions?: string[];
+      round: number;
+      totalRounds: number;
+      drawTime: number;
     }) => {
       setPhase("word_select");
       setDrawerId(data.drawerId);
       setWordOptions(data.wordOptions ?? []);
       setMyWord("");
       setWordLength(0);
+      setRound({ value: data.round, total: data.totalRounds });
+      drawTimeRef.current = data.drawTime;
+      setTimeLeft(data.drawTime); // full time shown while the word is picked
+      setRoundEndInfo(null);
     };
     // feature10: word picked — drawing begins; the word itself stays server-side
     const onWordChosen = (data: { drawerId: string; wordLength: number }) => {
       setPhase("drawing");
       setDrawerId(data.drawerId);
       setWordLength(data.wordLength);
+      setTimeLeft(drawTimeRef.current); // #game-clock counts down from here
+    };
+    // feature11: round over — reveal the word and reason while the server
+    // rotates to the next drawer or finishes the game
+    const onRoundEnd = (data: {
+      word: string;
+      reason: string;
+      nextDrawer: string | null;
+    }) => {
+      setPhase("round_end");
+      setRoundEndInfo({ word: data.word, reason: data.reason });
+      setTimeLeft(0);
+    };
+    const onGameOver = (data: {
+      winners: { playerId: string; name: string; score: number }[];
+    }) => {
+      setPhase("game_over");
+      setWinners(data.winners);
+      setTimeLeft(0);
     };
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
@@ -267,6 +306,8 @@ function App() {
     socket.on("start_game", onStart);
     socket.on("round_start", onRoundStart);
     socket.on("word_chosen", onWordChosen);
+    socket.on("round_end", onRoundEnd);
+    socket.on("game_over", onGameOver);
     socket.on("draw_data", onData);
     socket.on("draw_undo", onUndo);
     socket.on("canvas_clear", onClear);
@@ -280,12 +321,25 @@ function App() {
       socket.off("start_game", onStart);
       socket.off("round_start", onRoundStart);
       socket.off("word_chosen", onWordChosen);
+      socket.off("round_end", onRoundEnd);
+      socket.off("game_over", onGameOver);
       socket.off("draw_data", onData);
       socket.off("draw_undo", onUndo);
       socket.off("canvas_clear", onClear);
       socket.off("settings_updated", onSettings);
     };
   }, []);
+
+  // feature11: local countdown for #game-clock (the server timer is
+  // authoritative — the client only mirrors it between events)
+  useEffect(() => {
+    if (!started || phase !== "drawing") return;
+    const id = setInterval(
+      () => setTimeLeft((t) => Math.max(0, t - 1)),
+      1000,
+    );
+    return () => clearInterval(id);
+  }, [started, phase]);
 
   // original hotkeys: B = brush, F = fill
   useEffect(() => {
@@ -930,9 +984,18 @@ function App() {
       ? isDrawer
         ? t("DRAW THIS")
         : t("GUESS THIS")
-      : t("WAITING");
+      : phase === "word_select"
+        ? t("WAITING")
+        : ""; // round_end / game_over: the canvas overlay takes over
   const showWordBar = phase === "drawing" && isDrawer;
   const showHints = phase === "drawing" && !isDrawer;
+  // feature11: reveal copy and final standings for the round/game overlays
+  const reasonText =
+    roundEndInfo?.reason === "drawer_left"
+      ? t("The drawer left the game!")
+      : t("Time is up!");
+  const winnerNames = winners.map((w) => w.name).join(", ");
+  const standings = [...players].sort((a, b) => b.score - a.score);
 
   return (
     <div className="game">
@@ -1031,6 +1094,14 @@ function App() {
 
       {started && (
         <div className="game-bar">
+          <div className="game-clock">
+            <div className="text">{timeLeft}</div>
+          </div>
+          <div className="game-round">
+            <div className="text">
+              {round.value}/{round.total}
+            </div>
+          </div>
           <div className="game-word">
             <div
               className={`description${
@@ -1142,41 +1213,81 @@ function App() {
                 onLostPointerCapture={endDraw}
                 onContextMenu={(e) => e.preventDefault()}
               />
-              {phase === "word_select" && (
+              {(phase === "word_select" ||
+                phase === "round_end" ||
+                phase === "game_over") && (
                 <>
                   <div className="overlay show" />
                   <div className="overlay-content">
-                    {isDrawer ? (
-                      <>
-                        <div className="text show">{t("Choose a word")}</div>
-                        <div className="words show">
-                          {wordOptions.map((w) => (
-                            <button
-                              type="button"
-                              className="word"
-                              key={w}
-                              onClick={() => chooseWord(w)}
-                            >
-                              {w}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="text show">
-                        <span>
-                          {t("$ is choosing a word!").replace(
-                            "$",
-                            drawerPlayer?.name ?? "",
-                          )}
-                        </span>
-                        <div className="chooser-avatar">
-                          {drawerPlayer && (
-                            <Avatar data={drawerPlayer.avatar} />
-                          )}
-                        </div>
+                    {phase === "round_end" && (
+                      <div className="reveal show">
+                        <p>
+                          {t("The word was")}:{" "}
+                          <b>{roundEndInfo?.word ?? myWord}</b>
+                        </p>
+                        <div className="reason">{reasonText}</div>
                       </div>
                     )}
+                    {phase === "game_over" && (
+                      <div className="result show">
+                        <div className="message">
+                          <span>{t("Winner:")}&nbsp;</span>
+                          <b className="winner-name">{winnerNames}</b>
+                        </div>
+                        <div className="ranks">
+                          {standings.map((p, i) => (
+                            <div className="rank" key={p.id}>
+                              #{i + 1} {p.name} — {p.score}
+                            </div>
+                          ))}
+                        </div>
+                        {isHost ? (
+                          <button
+                            type="button"
+                            className="button-play"
+                            onClick={startGame}
+                          >
+                            {t("Play again")}
+                          </button>
+                        ) : (
+                          <div className="reason">
+                            {t("Waiting for the host to start...")}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {phase === "word_select" &&
+                      (isDrawer ? (
+                        <>
+                          <div className="text show">{t("Choose a word")}</div>
+                          <div className="words show">
+                            {wordOptions.map((w) => (
+                              <button
+                                type="button"
+                                className="word"
+                                key={w}
+                                onClick={() => chooseWord(w)}
+                              >
+                                {w}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text show">
+                          <span>
+                            {t("$ is choosing a word!").replace(
+                              "$",
+                              drawerPlayer?.name ?? "",
+                            )}
+                          </span>
+                          <div className="chooser-avatar">
+                            {drawerPlayer && (
+                              <Avatar data={drawerPlayer.avatar} />
+                            )}
+                          </div>
+                        </div>
+                      ))}
                   </div>
                 </>
               )}

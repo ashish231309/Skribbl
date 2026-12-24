@@ -7,6 +7,9 @@ import { DEFAULT_SETTINGS, validateSettings } from "./settings";
 import { RoomSettings, Stroke } from "./types";
 import { pickWordOptions } from "./words";
 
+// feature11: how long the word reveal stays up before the next round
+const REVEAL_MS = 4000;
+
 interface CreateRoomPayload {
   hostName: string;
   settings?: Partial<RoomSettings>;
@@ -285,11 +288,16 @@ export class MessageHandler {
       playerId: socket.id,
       players: this.playerList(room),
     });
-    // feature10: the drawer left mid-selection -> no soft-lock, the next
-    // player (host after migration) gets a fresh word choice
+    // feature10: the drawer left mid-selection -> no soft-lock; feature11
+    // continues the seat rotation with the next player
     const game = room.game;
-    if (game?.phase === "word_select" && game.drawerId === socket.id) {
-      this.beginWordSelect(room, game);
+    if (game && game.drawerId === socket.id) {
+      if (game.phase === "word_select") {
+        this.beginWordSelect(room, game, this.nextDrawerId(room, socket.id));
+      } else if (game.phase === "drawing") {
+        // feature11: the drawer left mid-round -> reveal and skip ahead
+        this.endRound(room, game, "drawer_left");
+      }
     }
   }
 
@@ -330,7 +338,8 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Only the host can start the game" });
       return;
     }
-    if (room.game) {
+    // feature11: a finished game (game_over) may be restarted by the host
+    if (room.game && room.game.phase !== "game_over") {
       ack?.({ ok: false, error: "Game already in progress" });
       return;
     }
@@ -342,17 +351,24 @@ export class MessageHandler {
       });
       return;
     }
+    for (const p of room.players.values()) p.score = 0; // fresh match
     const game = room.startGame();
     this.io.to(room.id).emit("start_game", { players: this.playerList(room) });
     this.beginWordSelect(room, game);
     ack?.({ ok: true });
   }
 
-  // feature10: first turn — the host draws first; each player gets a round_start,
-  // only the drawer's copy carries the word options (PDF event contract)
-  private beginWordSelect(room: Room, game: Game): void {
-    const drawer = room.host ?? [...room.players.values()][0];
+  // feature10: each round — the given drawer (host first) picks a word; every
+  // player gets a round_start, only the drawer's copy carries the options.
+  // feature11: later rounds rotate through seat order and start clean.
+  private beginWordSelect(room: Room, game: Game, drawerId?: string): void {
+    const drawer =
+      (drawerId ? room.getPlayer(drawerId) : undefined) ??
+      room.host ??
+      [...room.players.values()][0];
     if (!drawer) return;
+    game.reset();
+    this.io.to(room.id).emit("canvas_clear");
     const wordOptions = pickWordOptions(room.settings.wordCount);
     game.startWordSelect(drawer.id, wordOptions);
     const base = {
@@ -386,6 +402,67 @@ export class MessageHandler {
       drawerId: socket.id,
       wordLength: word.length,
     });
+    // feature11: the draw timer runs from the moment the word is picked
+    game.startDrawTimer(room.settings.drawTime, () =>
+      this.endRound(room, game, "time"),
+    );
+  }
+
+  // feature11: seat-order rotation — the player after `afterId` (wrap-around);
+  // if `afterId` already left, start again from the first remaining player
+  private nextDrawerId(room: Room, afterId: string): string | undefined {
+    const ids = [...room.players.keys()];
+    if (ids.length === 0) return undefined;
+    const i = ids.indexOf(afterId);
+    return i === -1 ? ids[0] : ids[(i + 1) % ids.length];
+  }
+
+  // feature11: end the drawing phase and reveal the word; after a short
+  // delay either the next round starts (rotated drawer) or the game ends
+  private endRound(
+    room: Room,
+    game: Game,
+    reason: "time" | "all_guessed" | "drawer_left",
+  ): void {
+    if (this.rooms.get(room.id) !== room || room.game !== game) return;
+    if (game.phase !== "drawing") return;
+    game.endRound();
+    const lastRound = game.round >= room.settings.rounds;
+    const scores = this.playerList(room).map((p) => ({
+      playerId: p.id,
+      name: p.name,
+      score: p.score,
+    }));
+    this.io.to(room.id).emit("round_end", {
+      word: game.word,
+      reason,
+      scores,
+      nextDrawer: lastRound
+        ? null
+        : (this.nextDrawerId(room, game.drawerId) ?? null),
+    });
+    setTimeout(() => this.advanceRound(room.id), REVEAL_MS);
+  }
+
+  // feature11: after the reveal — game over once `rounds` rounds elapsed,
+  // otherwise rotate to the next drawer for the following round
+  private advanceRound(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    const game = room?.game;
+    if (!room || !game || game.phase !== "round_end") return;
+    if (game.round >= room.settings.rounds) {
+      game.phase = "game_over";
+      const standings = [...this.playerList(room)].sort(
+        (a, b) => b.score - a.score,
+      );
+      const top = standings[0]?.score ?? 0;
+      this.io.to(room.id).emit("game_over", {
+        winners: standings.filter((p) => p.score === top),
+      });
+      return;
+    }
+    game.round += 1;
+    this.beginWordSelect(room, game, this.nextDrawerId(room, game.drawerId));
   }
 
   // membership + phase/drawer permission for anything drawn on the board:

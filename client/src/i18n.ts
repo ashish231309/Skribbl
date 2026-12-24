@@ -68,6 +68,11 @@ const de: Dict = {
   "DRAW THIS": "ZEICHNE",
   "GUESS THIS": "RATE",
   WAITING: "WARTEN",
+  "Time is up!": "Zeit abgelaufen!",
+  "The word was": "Das Wort war",
+  "The drawer left the game!": "Der Zeichner hat das Spiel verlassen!",
+  "Winner:": "Gewinner:",
+  "Play again": "Nochmal spielen",
 };
 
 const fr: Dict = {
@@ -134,6 +139,11 @@ const fr: Dict = {
   "DRAW THIS": "DESSINE",
   "GUESS THIS": "DEVINE",
   WAITING: "ATTENTE",
+  "Time is up!": "Temps écoulé !",
+  "The word was": "Le mot était",
+  "The drawer left the game!": "Le dessinateur a quitté la partie !",
+  "Winner:": "Gagnant :",
+  "Play again": "Rejouer",
 };
 
 const tr: Dict = {
@@ -198,6 +208,11 @@ const tr: Dict = {
   "DRAW THIS": "ÇİZ",
   "GUESS THIS": "TAHMİN ET",
   WAITING: "BEKLEME",
+  "Time is up!": "Süre doldu!",
+  "The word was": "Kelime şuydu",
+  "The drawer left the game!": "Çizen kişi oyundan ayrıldı!",
+  "Winner:": "Kazanan:",
+  "Play again": "Tekrar oyna",
 };
 
 const ru: Dict = {
@@ -263,6 +278,11 @@ const ru: Dict = {
   "DRAW THIS": "РИСУЙ",
   "GUESS THIS": "УГАДАЙ",
   WAITING: "ОЖИДАНИЕ",
+  "Time is up!": "Время вышло!",
+  "The word was": "Слово было",
+  "The drawer left the game!": "Художник покинул игру!",
+  "Winner:": "Победитель:",
+  "Play again": "Играть снова",
 };
 
 const es: Dict = {
@@ -330,6 +350,11 @@ const es: Dict = {
   "DRAW THIS": "DIBUJA",
   "GUESS THIS": "ADIVINA",
   WAITING: "ESPERA",
+  "Time is up!": "¡Se acabó el tiempo!",
+  "The word was": "La palabra era",
+  "The drawer left the game!": "¡El dibujante abandonó la partida!",
+  "Winner:": "Ganador:",
+  "Play again": "Jugar de nuevo",
 };
 
 const DICTS: Record<string, Dict> = {

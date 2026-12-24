@@ -1401,3 +1401,103 @@ select:disabled {
     align-items: center;
   }
 }
+
+/* ---------- feature11: game clock, round counter, reveal, result ---------- */
+:root {
+  --COLOR_GAMEBAR_ROUND_TEXT: #000;
+}
+
+.game-bar {
+  position: relative;
+}
+
+.game-clock {
+  pointer-events: none;
+  position: absolute;
+  left: -8px;
+  top: -10px;
+  width: 64px;
+  height: 64px;
+  background: url(/img/clock.gif) no-repeat center / contain;
+  color: #000;
+  font-size: 20px;
+  font-weight: bolder;
+  line-height: 3.6;
+  display: flex;
+  justify-content: center;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.15));
+  z-index: 10;
+}
+
+.game-round {
+  pointer-events: none;
+  position: absolute;
+  left: 60px;
+  top: 14px;
+  font-size: 1.4em;
+  color: var(--COLOR_GAMEBAR_ROUND_TEXT);
+  z-index: 10;
+}
+
+.board .overlay-content .reveal {
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  font-size: 1.4em;
+}
+
+.board .overlay-content .reveal.show {
+  display: flex;
+}
+
+.board .overlay-content .reveal p {
+  font-weight: 400;
+  font-size: 1.5em;
+  margin: 0;
+}
+
+.board .overlay-content .reveal .reason {
+  color: #d6d6d6;
+  margin-bottom: 1.5em;
+  font-size: 1em;
+}
+
+.board .overlay-content .result {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.board .overlay-content .result.show {
+  display: flex;
+}
+
+.board .overlay-content .result .message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 25%;
+  font-size: 2em;
+}
+
+.board .overlay-content .result .winner-name {
+  color: #ffdfb4;
+}
+
+.board .overlay-content .result .ranks {
+  width: 100%;
+  height: 35%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: 0.3em 1.4em;
+  font-size: 0.9em;
+}
+
+.board .overlay-content .result .button-play {
+  margin-top: 0.8em;
+}
