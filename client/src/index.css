@@ -697,11 +697,13 @@ select:disabled {
   background: var(--COLOR_PANEL_BUTTON_HOVER);
 }
 
+/* parity: the original #game-wrapper has gap only — panels sit flush
+   against the viewport edges (players | canvas | chat) */
 .shell {
   flex: 1;
   display: flex;
   gap: var(--BORDER_GAP);
-  padding: var(--BORDER_GAP);
+  padding: 0;
   min-height: 0;
 }
 
@@ -711,8 +713,9 @@ select:disabled {
   flex: 0 1 auto;
 }
 
+/* NOTE: no `width: auto` here — it (0,2,0) would beat the panels' own
+   .players-panel/.chat-panel widths (0,1,0) and size them by content */
 .shell .panel {
-  width: auto;
   background-color: var(--COLOR_PANEL_BG);
 }
 
@@ -725,7 +728,8 @@ select:disabled {
 }
 
 .players-panel {
-  width: 260px;
+  /* original #game-players { width: 200px } */
+  width: 200px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -738,7 +742,10 @@ select:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 1;
+  /* parity: original .players-list { flex: 1 1 auto; height: 32px } —
+     a fixed contribution keeps the grid row = canvas height */
+  flex: 1 1 auto;
+  height: 32px;
 }
 
 .players li {
@@ -867,9 +874,12 @@ select:disabled {
 }
 
 .chat-log {
-  flex: 1;
+  /* parity: original .chat-content { flex: 1 1 auto; height: 32px } —
+     the log contributes a fixed 32px so the chat box is sized by the
+     canvas row, and scrolls internally once the box is full */
+  flex: 1 1 auto;
+  height: 32px;
   overflow-y: auto;
-  min-height: 120px;
   margin-bottom: 10px;
   padding: 6px;
   background: #fff;
@@ -891,7 +901,10 @@ select:disabled {
   gap: 8px;
   justify-content: flex-start;
   background: #fff;
-  margin: 0 6px 6px;
+  /* parity: the original toolbar sits in the canvas column only
+     (grid-area: tools) — 200px players + gap left, 300px chat + gap right */
+  margin: 0 calc(300px + var(--BORDER_GAP)) var(--BORDER_GAP)
+    calc(200px + var(--BORDER_GAP));
   padding: 8px 14px;
   border-radius: var(--BORDER_RADIUS);
 }
@@ -969,7 +982,9 @@ select:disabled {
 .game-canvas {
   display: block;
   background: #fff;
-  width: min(100%, 800px);
+  /* parity: original canvas { width: 100%; height: auto } — scales with
+     the column (the 800px buffer only sets the drawing resolution) */
+  width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
   border-radius: var(--BORDER_RADIUS);
@@ -1389,6 +1404,20 @@ select:disabled {
 
   .chat-log {
     min-height: 70px;
+    height: auto;
+    max-height: 50vh;
+  }
+
+  /* stacked layout: lists keep their natural height (bounded + scrollable)
+     instead of the desktop's fixed 32px row contribution */
+  .players {
+    height: auto;
+    max-height: 40vh;
+  }
+
+  /* stacked layout: the toolbar spans the full width again */
+  .toolbar {
+    margin: 0 6px 6px;
   }
 
   .game-word {
