@@ -187,6 +187,12 @@ function App() {
   const [roomSettings, setRoomSettings] = useState<Settings | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
+  // feature10: turn state — who draws and whether the word was chosen yet
+  const [phase, setPhase] = useState<"lobby" | "word_select" | "drawing">("lobby");
+  const [drawerId, setDrawerId] = useState("");
+  const [wordOptions, setWordOptions] = useState<string[]>([]);
+  const [myWord, setMyWord] = useState(""); // the drawer's chosen word
+  const [wordLength, setWordLength] = useState(0); // guessers only: blank count
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -236,12 +242,31 @@ function App() {
     };
     const onSettings = (data: { settings: Settings }) =>
       setRoomSettings(data.settings);
+    // feature10: round_start carries options only for the drawer
+    const onRoundStart = (data: {
+      drawerId: string;
+      wordOptions?: string[];
+    }) => {
+      setPhase("word_select");
+      setDrawerId(data.drawerId);
+      setWordOptions(data.wordOptions ?? []);
+      setMyWord("");
+      setWordLength(0);
+    };
+    // feature10: word picked — drawing begins; the word itself stays server-side
+    const onWordChosen = (data: { drawerId: string; wordLength: number }) => {
+      setPhase("drawing");
+      setDrawerId(data.drawerId);
+      setWordLength(data.wordLength);
+    };
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onPlayers);
     socket.on("player_left", onPlayers);
     socket.on("player_ready", onPlayers);
     socket.on("start_game", onStart);
+    socket.on("round_start", onRoundStart);
+    socket.on("word_chosen", onWordChosen);
     socket.on("draw_data", onData);
     socket.on("draw_undo", onUndo);
     socket.on("canvas_clear", onClear);
@@ -253,6 +278,8 @@ function App() {
       socket.off("player_left", onPlayers);
       socket.off("player_ready", onPlayers);
       socket.off("start_game", onStart);
+      socket.off("round_start", onRoundStart);
+      socket.off("word_chosen", onWordChosen);
       socket.off("draw_data", onData);
       socket.off("draw_undo", onUndo);
       socket.off("canvas_clear", onClear);
@@ -353,6 +380,10 @@ function App() {
   const me = players.find((p) => p.id === selfId);
   const isHost = me?.isHost ?? false;
   const allReady = players.length > 0 && players.every((p) => p.isReady);
+  // feature10: only the current drawer may draw, and only after picking a word
+  const isDrawer = selfId !== null && selfId === drawerId;
+  const showToolbar = started && phase === "drawing" && isDrawer;
+  const drawerPlayer = players.find((p) => p.id === drawerId);
 
   const toggleReady = () => {
     socket.emit("player_ready", { ready: !me?.isReady });
@@ -363,6 +394,12 @@ function App() {
     socket.emit("start_game", {}, (res: StartAck) => {
       if (!res?.ok) setError(res?.error ?? t("Could not start the game"));
     });
+  };
+
+  // feature10: the drawer clicks one of the offered words (original .word button)
+  const chooseWord = (word: string) => {
+    setMyWord(word);
+    socket.emit("word_chosen", { word });
   };
 
   const inviteUrl = useMemo(
@@ -488,9 +525,10 @@ function App() {
   const drawSegment = (stroke: Stroke, from: number, to: number) =>
     paintSpan(stroke, from, to);
 
-  // drawer-only gating arrives with the game state machine (feature 11)
+  // drawer-only gating (feature10): drawing requires the drawing phase and
+  // the drawer seat — the server enforces the same rules on every event
   const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!started) return;
+    if (!started || phase !== "drawing" || !isDrawer) return;
     const id = socket.id;
     const canvas = canvasRef.current;
     if (!id || !canvas) return;
@@ -885,6 +923,17 @@ function App() {
     );
   }
 
+  // feature10: game-bar copy — WAITING while the word is being picked, then
+  // DRAW THIS (full word) or GUESS THIS (blanks + letter count), like #game-word
+  const wordDesc =
+    phase === "drawing"
+      ? isDrawer
+        ? t("DRAW THIS")
+        : t("GUESS THIS")
+      : t("WAITING");
+  const showWordBar = phase === "drawing" && isDrawer;
+  const showHints = phase === "drawing" && !isDrawer;
+
   return (
     <div className="game">
       <header className="topbar">
@@ -980,6 +1029,38 @@ function App() {
         </div>
       )}
 
+      {started && (
+        <div className="game-bar">
+          <div className="game-word">
+            <div
+              className={`description${
+                phase === "drawing" ? "" : " waiting"
+              }`}
+            >
+              {wordDesc}
+            </div>
+            <div className="word" style={{ display: showWordBar ? "" : "none" }}>
+              {myWord}
+            </div>
+            <div
+              className="hints"
+              style={{ display: showHints ? "" : "none" }}
+            >
+              <div className="container">
+                {Array.from({ length: wordLength }, (_, i) => (
+                  <div className="hint" key={i}>
+                    _
+                  </div>
+                ))}
+                {wordLength > 0 && (
+                  <span className="word-length">{wordLength}</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className={`shell${started ? " fit" : ""}`}>
         <aside className="panel players-panel">
           <h3>
@@ -1045,21 +1126,61 @@ function App() {
 
         <section className={`board${started ? " with-canvas" : ""}`}>
           {started ? (
-            <canvas
-              ref={canvasRef}
-              className="game-canvas"
-              width={800}
-              height={600}
-              style={{
-                cursor:
-                  tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
-              }}
-              onPointerDown={startDraw}
-              onPointerMove={moveDraw}
-              onPointerUp={endDraw}
-              onLostPointerCapture={endDraw}
-              onContextMenu={(e) => e.preventDefault()}
-            />
+            <>
+              <canvas
+                ref={canvasRef}
+                className="game-canvas"
+                width={800}
+                height={600}
+                style={{
+                  cursor:
+                    tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
+                }}
+                onPointerDown={startDraw}
+                onPointerMove={moveDraw}
+                onPointerUp={endDraw}
+                onLostPointerCapture={endDraw}
+                onContextMenu={(e) => e.preventDefault()}
+              />
+              {phase === "word_select" && (
+                <>
+                  <div className="overlay show" />
+                  <div className="overlay-content">
+                    {isDrawer ? (
+                      <>
+                        <div className="text show">{t("Choose a word")}</div>
+                        <div className="words show">
+                          {wordOptions.map((w) => (
+                            <button
+                              type="button"
+                              className="word"
+                              key={w}
+                              onClick={() => chooseWord(w)}
+                            >
+                              {w}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text show">
+                        <span>
+                          {t("$ is choosing a word!").replace(
+                            "$",
+                            drawerPlayer?.name ?? "",
+                          )}
+                        </span>
+                        <div className="chooser-avatar">
+                          {drawerPlayer && (
+                            <Avatar data={drawerPlayer.avatar} />
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
           ) : (
             <div className="board-placeholder">
               <p className="board-title">{t("Lobby")}</p>
@@ -1087,7 +1208,12 @@ function App() {
       </div>
 
       {started && (
-        <footer className="toolbar">
+        <footer
+          className="toolbar"
+          /* original hides the toolbar until the drawer has a word (and for
+             guessers all round) — visibility keeps the row height stable */
+          style={{ visibility: showToolbar ? undefined : "hidden" }}
+        >
           <div
             className="color-preview"
             title={t("Left-/Rightclick to choose a color!")}

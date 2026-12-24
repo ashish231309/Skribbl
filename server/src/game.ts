@@ -14,6 +14,22 @@ export class Game {
 
   constructor(readonly settings: RoomSettings) {}
 
+  // feature10: a turn begins — the drawer picks one of the offered words
+  startWordSelect(drawerId: string, wordOptions: string[]): void {
+    this.phase = "word_select";
+    this.drawerId = drawerId;
+    this.wordOptions = wordOptions;
+    this.word = "";
+    this.round = Math.max(1, this.round);
+  }
+
+  // feature10: the drawer's choice starts the drawing phase
+  chooseWord(word: string): void {
+    this.word = word;
+    this.wordOptions = [];
+    this.phase = "drawing";
+  }
+
   // clear round-scoped state before a new round starts
   reset(): void {
     this.word = "";

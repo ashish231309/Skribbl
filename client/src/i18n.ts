@@ -63,6 +63,11 @@ const de: Dict = {
   "{n} rounds": "{n} Runden",
   "{n} words": "{n} Wörter",
   "{n} hints": "{n} Hinweise",
+  "Choose a word": "Wähle ein Wort",
+  "$ is choosing a word!": "$ wählt ein Wort!",
+  "DRAW THIS": "ZEICHNE",
+  "GUESS THIS": "RATE",
+  WAITING: "WARTEN",
 };
 
 const fr: Dict = {
@@ -124,6 +129,11 @@ const fr: Dict = {
   "{n} rounds": "{n} manches",
   "{n} words": "{n} mots",
   "{n} hints": "{n} indices",
+  "Choose a word": "Choisis un mot",
+  "$ is choosing a word!": "$ choisit un mot !",
+  "DRAW THIS": "DESSINE",
+  "GUESS THIS": "DEVINE",
+  WAITING: "ATTENTE",
 };
 
 const tr: Dict = {
@@ -183,6 +193,11 @@ const tr: Dict = {
   "{n} rounds": "{n} tur",
   "{n} words": "{n} kelime",
   "{n} hints": "{n} ipucu",
+  "Choose a word": "Bir kelime seç",
+  "$ is choosing a word!": "$ bir kelime seçiyor!",
+  "DRAW THIS": "ÇİZ",
+  "GUESS THIS": "TAHMİN ET",
+  WAITING: "BEKLEME",
 };
 
 const ru: Dict = {
@@ -243,6 +258,11 @@ const ru: Dict = {
   "{n} rounds": "{n} раундов",
   "{n} words": "{n} слов",
   "{n} hints": "{n} подсказок",
+  "Choose a word": "Выбери слово",
+  "$ is choosing a word!": "$ выбирает слово!",
+  "DRAW THIS": "РИСУЙ",
+  "GUESS THIS": "УГАДАЙ",
+  WAITING: "ОЖИДАНИЕ",
 };
 
 const es: Dict = {
@@ -305,6 +325,11 @@ const es: Dict = {
   "{n} rounds": "{n} rondas",
   "{n} words": "{n} palabras",
   "{n} hints": "{n} pistas",
+  "Choose a word": "Elige una palabra",
+  "$ is choosing a word!": "$ está eligiendo una palabra!",
+  "DRAW THIS": "DIBUJA",
+  "GUESS THIS": "ADIVINA",
+  WAITING: "ESPERA",
 };
 
 const DICTS: Record<string, Dict> = {

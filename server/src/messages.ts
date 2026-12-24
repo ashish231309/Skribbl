@@ -1,9 +1,11 @@
 // MessageHandler: owns the room registry and routes socket events
 import { Server, Socket } from "socket.io";
 import { Room, generateRoomCode } from "./room";
+import { Game } from "./game";
 import { Player } from "./player";
 import { DEFAULT_SETTINGS, validateSettings } from "./settings";
 import { RoomSettings, Stroke } from "./types";
+import { pickWordOptions } from "./words";
 
 interface CreateRoomPayload {
   hostName: string;
@@ -50,6 +52,10 @@ interface DrawPointPayload {
   size?: unknown;
 }
 
+interface WordChosenPayload {
+  word?: unknown;
+}
+
 export class MessageHandler {
   readonly rooms = new Map<string, Room>();
   private readonly membership = new Map<string, string>(); // socketId -> roomId
@@ -76,6 +82,9 @@ export class MessageHandler {
     );
     socket.on("start_game", (payload: unknown, ack) =>
       this.handleStartGame(socket, payload, ack),
+    );
+    socket.on("word_chosen", (payload: WordChosenPayload) =>
+      this.handleWordChosen(socket, payload),
     );
     socket.on("draw_start", (payload: DrawStartPayload) =>
       this.handleDrawStart(socket, payload),
@@ -276,6 +285,12 @@ export class MessageHandler {
       playerId: socket.id,
       players: this.playerList(room),
     });
+    // feature10: the drawer left mid-selection -> no soft-lock, the next
+    // player (host after migration) gets a fresh word choice
+    const game = room.game;
+    if (game?.phase === "word_select" && game.drawerId === socket.id) {
+      this.beginWordSelect(room, game);
+    }
   }
 
   private playerList(room: Room): ReturnType<Player["toPublic"]>[] {
@@ -315,6 +330,10 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Only the host can start the game" });
       return;
     }
+    if (room.game) {
+      ack?.({ ok: false, error: "Game already in progress" });
+      return;
+    }
     const waiting = this.playerList(room).filter((p) => !p.isReady);
     if (waiting.length > 0) {
       ack?.({
@@ -323,19 +342,64 @@ export class MessageHandler {
       });
       return;
     }
-    room.startGame();
+    const game = room.startGame();
     this.io.to(room.id).emit("start_game", { players: this.playerList(room) });
+    this.beginWordSelect(room, game);
     ack?.({ ok: true });
   }
 
-  // membership + drawer permission for anything drawn on the board
+  // feature10: first turn — the host draws first; each player gets a round_start,
+  // only the drawer's copy carries the word options (PDF event contract)
+  private beginWordSelect(room: Room, game: Game): void {
+    const drawer = room.host ?? [...room.players.values()][0];
+    if (!drawer) return;
+    const wordOptions = pickWordOptions(room.settings.wordCount);
+    game.startWordSelect(drawer.id, wordOptions);
+    const base = {
+      drawerId: drawer.id,
+      round: game.round,
+      totalRounds: room.settings.rounds,
+      drawTime: room.settings.drawTime,
+    };
+    for (const pid of room.players.keys()) {
+      const s = this.io.sockets.sockets.get(pid);
+      if (!s) continue;
+      s.emit(
+        "round_start",
+        pid === drawer.id ? { ...base, wordOptions } : base,
+      );
+    }
+  }
+
+  // feature10: the drawer picks one of the offered words -> drawing phase.
+  // The broadcast carries only the length; guessers never receive the word.
+  private handleWordChosen(socket: Socket, payload: WordChosenPayload): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    const game = room?.game;
+    if (!room || !game) return;
+    if (game.phase !== "word_select" || game.drawerId !== socket.id) return;
+    const word = String(payload?.word ?? "").trim();
+    if (!game.wordOptions.includes(word)) return;
+    game.chooseWord(word);
+    this.io.to(room.id).emit("word_chosen", {
+      drawerId: socket.id,
+      wordLength: word.length,
+    });
+  }
+
+  // membership + phase/drawer permission for anything drawn on the board:
+  // no game yet = pre-start sandbox; once a game runs only the drawer draws,
+  // and only after the word was chosen (feature10)
   private drawRoom(socket: Socket): string | null {
     const roomId = this.membership.get(socket.id);
     if (!roomId) return null;
     const room = this.rooms.get(roomId);
     if (!room) return null;
-    const drawerId = room.game?.drawerId;
-    if (drawerId && drawerId !== socket.id) return null; // only the current drawer draws
+    const game = room.game;
+    if (!game) return roomId; // pre-start sandbox (raw-socket tests)
+    if (game.phase !== "drawing") return null;
+    if (game.drawerId !== socket.id) return null;
     return roomId;
   }
 

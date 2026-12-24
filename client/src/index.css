@@ -23,6 +23,10 @@
   --COLOR_PLAYER_BG_ALT: #ececec;
   --COLOR_PLAYER_ME: #4998ff;
   --COLOR_CHAT_TEXT_JOIN: #56ce27;
+  --COLOR_TEXT_CANVAS_TRANSPARENT: #404040;
+  --COLOR_CHAT_BG_BASE: #fff;
+  --COLOR_GAMEBAR_TEXT: #000;
+  --COLOR_GAMEBAR_WORD_DESCRIPTION: #363636;
 }
 
 html {
@@ -975,6 +979,182 @@ select:disabled {
   touch-action: none;
 }
 
+/* ---------- feature10: game bar + word selection (original #game-bar /
+   #game-word / #game-canvas .overlay) ---------- */
+
+.game-bar {
+  margin: 6px 6px 0;
+  height: var(--UNIT);
+  background: var(--COLOR_CHAT_BG_BASE);
+  border-radius: var(--BORDER_RADIUS);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--COLOR_GAMEBAR_TEXT);
+  font-weight: 700;
+}
+
+.game-word {
+  height: 100%;
+  font-family: Inconsolata, monospace;
+  font-weight: bolder;
+  color: var(--COLOR_GAMEBAR_TEXT);
+  text-align: center;
+  position: relative;
+  font-size: 1em;
+  margin-left: 200px;
+  margin-right: 300px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.game-word .description {
+  user-select: none;
+  pointer-events: none;
+  width: 100%;
+  font-size: 1.1em;
+  color: var(--COLOR_GAMEBAR_WORD_DESCRIPTION);
+}
+
+.game-word .description.waiting {
+  top: 16px;
+}
+
+.game-word .word {
+  user-select: none;
+  pointer-events: none;
+  width: 100%;
+  font-size: 1.8em;
+}
+
+.game-word .hints {
+  width: 100%;
+  font-size: 1.8em;
+  display: flex;
+  justify-content: center;
+  user-select: none;
+}
+
+.game-word .hints .container {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 0.08em;
+}
+
+.game-word .hints .container .hint {
+  width: 1ch;
+  flex: 0 0 auto;
+}
+
+.game-word .hints .container .word-length {
+  position: absolute;
+  left: 102%;
+  top: -0.2em;
+  font-size: 0.55em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* word selection covers only the canvas (board hugs the canvas when started) */
+.board.with-canvas {
+  position: relative;
+}
+
+.board .overlay {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(3, 8, 29, 0.8);
+  border-radius: var(--BORDER_RADIUS);
+}
+
+.board .overlay.show {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.board .overlay-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.board .overlay-content .text,
+.board .overlay-content .words {
+  display: none;
+}
+
+.board .overlay-content .text.show,
+.board .overlay-content .words.show {
+  display: flex;
+}
+
+.board .overlay-content .text {
+  color: #fff;
+  font-size: 2.5em;
+  flex-direction: column;
+  align-items: center;
+}
+
+.board .overlay-content .words {
+  justify-content: center;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.board .overlay-content .words .word {
+  cursor: pointer;
+  flex: 0 0 auto;
+  padding: 0 0.35em;
+  margin: 0.35em;
+  font-size: 1.8em;
+  font-weight: bolder;
+  background-color: rgba(0, 0, 0, 0);
+  border: 0.15em solid #fff;
+  border-radius: var(--BORDER_RADIUS);
+  color: #fff;
+  transition: background-color 0.1s, color 0.1s;
+  animation: word_introduce 0.25s ease-in-out 0s 1 normal both;
+}
+
+.board .overlay-content .words .word:hover {
+  background-color: #fff;
+  color: var(--COLOR_TEXT_CANVAS_TRANSPARENT);
+  text-shadow: none;
+}
+
+.board .overlay-content .chooser-avatar {
+  width: 2em;
+  height: 2em;
+  margin-top: 0.15em;
+}
+
+@keyframes word_introduce {
+  0% {
+    opacity: 0;
+    transform: translate(0, -40%);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
 .color-preview {
   position: relative;
   width: 48px;
@@ -1209,6 +1389,11 @@ select:disabled {
 
   .chat-log {
     min-height: 70px;
+  }
+
+  .game-word {
+    margin-left: 0;
+    margin-right: 0;
   }
 
   .home-bottom .footer .section-container {
