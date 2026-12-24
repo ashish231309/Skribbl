@@ -24,6 +24,15 @@ interface JoinAck {
   error?: string;
 }
 
+interface ReadyPayload {
+  ready?: boolean;
+}
+
+interface StartAck {
+  ok: boolean;
+  error?: string;
+}
+
 export class MessageHandler {
   readonly rooms = new Map<string, Room>();
   private readonly membership = new Map<string, string>(); // socketId -> roomId
@@ -37,6 +46,12 @@ export class MessageHandler {
     );
     socket.on("join_room", (payload: JoinRoomPayload, ack) =>
       this.handleJoinRoom(socket, payload, ack),
+    );
+    socket.on("player_ready", (payload: ReadyPayload) =>
+      this.handlePlayerReady(socket, payload),
+    );
+    socket.on("start_game", (payload: unknown, ack) =>
+      this.handleStartGame(socket, payload, ack),
     );
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
@@ -148,5 +163,51 @@ export class MessageHandler {
 
   private playerList(room: Room): ReturnType<Player["toPublic"]>[] {
     return [...room.players.values()].map((p) => p.toPublic());
+  }
+
+  // lobby: a player toggles their ready flag; everyone gets the fresh list
+  private handlePlayerReady(socket: Socket, payload?: ReadyPayload): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    const player = room.getPlayer(socket.id);
+    if (!player) return;
+    player.isReady = Boolean(payload?.ready);
+    this.io.to(room.id).emit("player_ready", {
+      playerId: player.id,
+      ready: player.isReady,
+      players: this.playerList(room),
+    });
+  }
+
+  // lobby: the host starts the match once every player is ready
+  private handleStartGame(
+    socket: Socket,
+    _payload: unknown,
+    ack?: (res: StartAck) => void,
+  ): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    if (!room) {
+      ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    const player = room.getPlayer(socket.id);
+    if (!player?.isHost) {
+      ack?.({ ok: false, error: "Only the host can start the game" });
+      return;
+    }
+    const waiting = this.playerList(room).filter((p) => !p.isReady);
+    if (waiting.length > 0) {
+      ack?.({
+        ok: false,
+        error: `Waiting for ${waiting.map((p) => p.name).join(", ")} to ready up`,
+      });
+      return;
+    }
+    room.startGame();
+    this.io.to(room.id).emit("start_game", { players: this.playerList(room) });
+    ack?.({ ok: true });
   }
 }
