@@ -1717,3 +1717,12 @@ select:disabled {
     transform: translateY(0);
   }
 }
+
+/* ---------- feature14: live scores in the player list (leaderboard) ---------- */
+.pscore {
+  margin-left: auto;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #000;
+  font-variant-numeric: tabular-nums;
+}

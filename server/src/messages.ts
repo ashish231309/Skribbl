@@ -630,11 +630,33 @@ export class MessageHandler {
       });
       return;
     }
+    // feature14: scoring (PDF: points for correct guesses, most points
+    // wins) — faster guesses worth more: points = max(25, 100 × timeLeft /
+    // drawTime), first guesser of the round +50, and the drawer earns 25%
+    // of every correct guess (nobody guesses → nobody scores)
+    const timeLeft = game.getTimeLeft();
+    const ratio =
+      room.settings.drawTime > 0
+        ? Math.max(0, timeLeft) / room.settings.drawTime
+        : 0;
+    const firstGuess = game.guessedPlayers.size === 0;
+    const points =
+      (firstGuess ? 50 : 0) + Math.max(25, Math.round(100 * ratio));
+    player.score += points;
+    const drawer =
+      game.drawerId !== socket.id ? room.getPlayer(game.drawerId) : undefined;
+    if (drawer) drawer.score += Math.round(points * 0.25);
     game.guessedPlayers.add(socket.id);
     const base = {
       correct: true as const,
       playerId: socket.id,
       playerName: player.name,
+      points,
+      // authoritative totals after this guess — clients refresh their rows
+      scores: this.playerList(room).map((p) => ({
+        playerId: p.id,
+        score: p.score,
+      })),
     };
     // everyone learns who guessed; only the guesser receives the word
     // (original Da={id,word}, used solely by the guesser to fill hints)

@@ -226,7 +226,7 @@ function App() {
     reason: string;
   } | null>(null);
   const [winners, setWinners] = useState<
-    { playerId: string; name: string; score: number }[]
+    { id: string; name: string; score: number }[]
   >([]);
   const drawTimeRef = useRef(80);
   // feature12: chat log — player lines plus colored system lines
@@ -376,19 +376,33 @@ function App() {
       setWordLength(data.wordLength);
       setTimeLeft(drawTimeRef.current); // #game-clock counts down from here
     };
+    // feature14: authoritative score lists (guess_result + round_end) —
+    // refresh every player row so the list doubles as a live leaderboard
+    const applyScores = (scores: { playerId: string; score: number }[]) => {
+      const byId = new Map(scores.map((s) => [s.playerId, s.score]));
+      setPlayers((prev) => {
+        const next = prev.map((p) =>
+          byId.has(p.id) ? { ...p, score: byId.get(p.id)! } : p,
+        );
+        playersRef.current = next;
+        return next;
+      });
+    };
     // feature11: round over — reveal the word and reason while the server
     // rotates to the next drawer or finishes the game
     const onRoundEnd = (data: {
       word: string;
       reason: string;
       nextDrawer: string | null;
+      scores?: { playerId: string; score: number }[];
     }) => {
       setPhase("round_end");
       setRoundEndInfo({ word: data.word, reason: data.reason });
       setTimeLeft(0);
+      if (data.scores) applyScores(data.scores);
     };
     const onGameOver = (data: {
-      winners: { playerId: string; name: string; score: number }[];
+      winners: { id: string; name: string; score: number }[];
     }) => {
       setPhase("game_over");
       setWinners(data.winners);
@@ -426,12 +440,15 @@ function App() {
       playerId: string;
       playerName: string;
       word?: string;
+      points?: number;
+      scores?: { playerId: string; score: number }[];
     }) => {
       if (!data.correct) return; // wrong guesses travel as chat instead
       const next = new Set(guessedRef.current);
       next.add(data.playerId);
       guessedRef.current = next;
       setGuessedIds(next);
+      if (data.scores) applyScores(data.scores); // feature14: live totals
       pushChat({
         playerId: "",
         playerName: "",
@@ -1317,9 +1334,15 @@ function App() {
                   <Avatar data={p.avatar} owner={p.isHost} />
                 </div>
                 <span className="pname">{p.name}</span>
-                <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
-                  {p.isReady ? t("✓ ready") : t("not ready")}
-                </span>
+                {started || p.score > 0 ? (
+                  // feature14: during a match the row shows the live score
+                  // (original .player-score), not the lobby ready tag
+                  <span className="pscore">{p.score}</span>
+                ) : (
+                  <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
+                    {p.isReady ? t("✓ ready") : t("not ready")}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
