@@ -3019,3 +3019,27 @@ select:disabled {
     width: 100%;
   }
 }
+
+/* room code beside the round counter (private rooms) + start-blocked hint */
+.game-round {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.game-room-code {
+  cursor: pointer;
+  font-weight: 700;
+}
+.game-room-code:hover {
+  text-decoration: underline;
+}
+.button-start.is-blocked {
+  opacity: 0.55;
+}
+.start-hint {
+  color: #ff8a8a;
+  font-size: 0.9rem;
+  font-weight: 800;
+  margin-top: 8px;
+  text-align: center;
+}

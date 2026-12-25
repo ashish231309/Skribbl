@@ -384,6 +384,11 @@ function App() {
   const mutedIdsRef = useRef<Set<string>>(new Set());
   const [modalPlayerId, setModalPlayerId] = useState<string | null>(null);
   const [modError, setModError] = useState("");
+  useEffect(() => {
+    if (!modError) return;
+    const t = setTimeout(() => setModError(""), 4000);
+    return () => clearTimeout(t);
+  }, [modError]);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSel, setReportSel] = useState<string[]>([]);
   // f28: original 15s word-choice countdown shown in the game clock
@@ -444,6 +449,12 @@ function App() {
   }, [chat, chatBubbles, started]);
 
   const [error, setError] = useState("");
+  // every message/warning popup disappears on its own after a few seconds
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(""), 4000);
+    return () => clearTimeout(t);
+  }, [error]);
 
   useEffect(() => {
     const onConnect = () => setConnected(true);
@@ -1020,6 +1031,20 @@ function App() {
   const me = players.find((p) => p.id === selfId);
   const isHost = me?.isHost ?? false;
   const allReady = players.filter((p) => !p.isHost).every((p) => p.isReady);
+  // why Start is blocked right now — persistent hint under the button and
+  // popped up on click, so the reason is always understandable at a glance
+  const unreadyNames = players
+    .filter((p) => !p.isHost && !p.isReady)
+    .map((p) => p.name)
+    .join(", ");
+  const startBlockReason =
+    !roomId || isPublic || !isHost
+      ? ""
+      : players.length < 2
+        ? t("You need at least 2 players to start the game!")
+        : !allReady
+          ? tAt("Waiting for $ to ready up", unreadyNames)
+          : "";
   // feature10: only the current drawer may draw, and only after picking a word
   // f28: player-modal actions (original: right-click a player row)
   const modalPlayer = modalPlayerId
@@ -1103,6 +1128,18 @@ function App() {
     // server rejects with the same message; this guard is instant)
     if (players.length < 2) {
       setError(t("You need at least 2 players to start the game!"));
+      return;
+    }
+    if (!allReady) {
+      setError(
+        tAt(
+          "Waiting for $ to ready up",
+          players
+            .filter((p) => !p.isHost && !p.isReady)
+            .map((p) => p.name)
+            .join(", "),
+        ),
+      );
       return;
     }
     // original id22: the host's custom words ride along with the start
@@ -1864,6 +1901,15 @@ function App() {
                 started ? round.total : (roomSettings?.rounds ?? DEFAULT_SETTINGS.rounds),
               )}
             </div>
+            {!isPublic && roomId && (
+              <span
+                className="game-room-code"
+                title={t("Room code")}
+                onClick={copyInvite}
+              >
+                {roomId}
+              </span>
+            )}
           </div>
           <button
             className="gear"
@@ -2376,12 +2422,14 @@ function App() {
                 <button
                   id="button-start-game"
                   type="button"
-                  className="button-play button-start"
+                  className={`button-play button-start${startBlockReason ? " is-blocked" : ""}`}
                   onClick={startGame}
-                  disabled={!isHost || !allReady}
                 >
                   {t("Start!")}
                 </button>
+                {startBlockReason && (
+                  <div className="start-hint">{startBlockReason}</div>
+                )}
               </div>
             </div>
           )}
