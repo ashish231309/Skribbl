@@ -1,16 +1,12 @@
-<h1 align="center">Skribbl</h1>
+<p align="center">
+  <img src="./client/public/img/favicon.png" width="120" alt="favicon" />
+  <br />
+  <a href="http://skribbl.io"><img src="./client/public/img/logo.gif" width="120" alt="skribbl.io" /></a>
+</p>
 <p align="center">A real-time multiplayer drawing and guessing game — a skribbl.io clone.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Node.js-22.x-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" />
-  &nbsp;
-  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  &nbsp;
-  <img src="https://img.shields.io/badge/Socket.IO-real--time-010101?style=for-the-badge&logo=socketdotio&logoColor=white" alt="Socket.IO" />
-  &nbsp;
-  <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
-  &nbsp;
-  <img src="https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
+  <a href="https://skribbl-enp0.onrender.com"><img src="https://img.shields.io/badge/Play-Live%20Website-53e237?style=for-the-badge" alt="Play the live game" /></a>
 </p>
 
 ---
@@ -69,7 +65,7 @@ defines it (build `npm install && npm run build`, start `npm start`); Render pro
 On the free tier the service sleeps after ~15 min idle, and Socket.IO clients reconnect
 automatically.
 
-**Live URL:** `https://skribbl-enp0.onrender.com`
+**Live URL:** [https://skribbl-enp0.onrender.com](https://skribbl-enp0.onrender.com)
 
 A single service is the point: Vercel and Netlify are serverless and cannot keep a
 WebSocket server running, so a game like this would need a separate backend anyway —
