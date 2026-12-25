@@ -176,6 +176,24 @@ const COLOR_NAMES = [
 const COLOR_TOP = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
 const COLOR_BOTTOM = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25];
 const SIZES = [4, 10, 20, 32, 40];
+
+// gear menu options
+type Hotkeys = { brush: string; fill: string; undo: string; clear: string; swap: string };
+const DEFAULT_HOTKEYS: Hotkeys = { brush: "B", fill: "F", undo: "U", clear: "C", swap: "S" };
+const KEYBOARD_LAYOUTS: { code: string; label: string }[] = [
+  { code: "en", label: "English" },
+  { code: "de", label: "Deutsch" },
+  { code: "fr", label: "Français" },
+  { code: "ru", label: "Русский" },
+  { code: "es", label: "Español" },
+  { code: "it", label: "Italiano" },
+  { code: "pt", label: "Português" },
+  { code: "nl", label: "Nederlands" },
+  { code: "tr", label: "Türkçe" },
+  { code: "ja", label: "日本語" },
+  { code: "ko", label: "한국어" },
+  { code: "zh", label: "中文" },
+];
 const colorRgb = (i: number) => `rgb(${PALETTE[i].join(",")})`;
 
 function App() {
@@ -232,6 +250,48 @@ function App() {
   const [pressure, setPressure] = useState(
     () => window.localStorage.getItem("pressure") !== "0", // original default: on
   );
+  // gear menu
+  const [volume, setVolume] = useState(() => {
+    const n = Number(window.localStorage.getItem("volume") ?? 100);
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 100;
+  });
+  const [hotkeys, setHotkeys] = useState<Hotkeys>(() => {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem("keyboard") ?? "{}");
+      const merged = { ...DEFAULT_HOTKEYS };
+      (Object.keys(DEFAULT_HOTKEYS) as (keyof Hotkeys)[]).forEach((k) => {
+        if (typeof raw[k] === "string" && raw[k].length === 1)
+          merged[k] = raw[k].toUpperCase();
+      });
+      return merged;
+    } catch {
+      return { ...DEFAULT_HOTKEYS };
+    }
+  });
+  const [captureKey, setCaptureKey] = useState<keyof Hotkeys | null>(null);
+  const [mobileKeyboard, setMobileKeyboard] = useState(
+    () => window.localStorage.getItem("mobileKeyboard") ?? "0",
+  );
+  const [keyboardLayout, setKeyboardLayout] = useState(
+    () => window.localStorage.getItem("keyboardlayout") ?? "en",
+  );
+  const [mobileChatLayout, setMobileChatLayout] = useState(
+    () => window.localStorage.getItem("mobileChatLayout") ?? "bottom",
+  );
+  const [chatBubbles, setChatBubbles] = useState(
+    () => window.localStorage.getItem("chatBubbles") ?? "0",
+  );
+  const persistSetting = (key: string, value: string) =>
+    window.localStorage.setItem(key, value);
+  const setHotkey = (k: keyof Hotkeys, v: string) => {
+    const next = { ...hotkeys, [k]: v.toUpperCase() };
+    setHotkeys(next);
+    persistSetting("keyboard", JSON.stringify(next));
+  };
+  const resetHotkeys = () => {
+    setHotkeys({ ...DEFAULT_HOTKEYS });
+    persistSetting("keyboard", JSON.stringify(DEFAULT_HOTKEYS));
+  };
   const [sizeIdx, setSizeIdx] = useState(1);
   const [tool, setTool] = useState<"brush" | "fill">("brush");
   const [sizesOpen, setSizesOpen] = useState(false);
@@ -599,23 +659,30 @@ function App() {
     if (el && wasAtBottomRef.current) el.scrollTop = el.scrollHeight + 100;
   }, [chat]);
 
-  // original hotkeys: B = brush, F = fill
+  // hotkeys
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowSettings(false);
       const el = e.target as HTMLElement | null;
       if (
         el &&
         (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")
       )
         return;
-      if (e.key === "b" || e.key === "B") setTool("brush");
-      else if (e.key === "f" || e.key === "F") setTool("fill");
-      else if ((e.key === "u" || e.key === "U") && started) undoStroke();
-      else if ((e.key === "c" || e.key === "C") && started) clearCanvas();
+      if (e.key.length !== 1) return;
+      const k = e.key.toUpperCase();
+      if (k === hotkeys.brush) setTool("brush");
+      else if (k === hotkeys.fill) setTool("fill");
+      else if (k === hotkeys.undo && started) undoStroke();
+      else if (k === hotkeys.clear && started) clearCanvas();
+      else if (k === hotkeys.swap) {
+        setColorIdx(secondaryIdx);
+        setSecondaryIdx(colorIdx);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [started]);
+  }, [started, hotkeys, colorIdx, secondaryIdx]);
 
   // original clears the canvas to opaque white (Jt) — every pixel stays opaque so
   // fill never has to deal with transparency
@@ -1337,27 +1404,25 @@ function App() {
         : t("Time is up!");
   const winnerNames = winners.map((w) => w.name).join(", ");
   const standings = [...players].sort((a, b) => b.score - a.score);
+  // player ranks
+  const rankedIds = [...players].sort((a, b) => b.score - a.score).map((p) => p.id);
 
   return (
     <div className={`game${roomId ? " in-room" : ""}`}>
-      {/* original topbar: logo left, settings gear + leave right — no room
-          badge, settings chips or language select (language lives on the
-          home screen and, per-room, in the .room form) */}
+      {/* logo; the gear button is in the game bar */}
       <header className="topbar">
-        <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
-        <button
-          className="gear"
-          title={t("Settings")}
-          onClick={() => setShowSettings(true)}
-        >
-          <img src="/img/settings.gif" alt={t("Settings")} />
-        </button>
-        <button
-          className="button-leave"
-          onClick={() => window.location.reload()}
-        >
-          {t("Leave")}
-        </button>
+        <a className="topbar-logo-link" href="/">
+          <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
+        </a>
+        {!started && (
+          <button
+            className="gear"
+            title={t("Settings")}
+            onClick={() => setShowSettings(true)}
+          >
+            <img src="/img/settings.gif" alt={t("Settings")} />
+          </button>
+        )}
       </header>
 
       {showSettings && (
@@ -1371,27 +1436,146 @@ function App() {
                 </div>
               </div>
               <div className="modal-content">
-                {/* room settings live in the lobby .room form; the gear menu
-                    (original #game-settings) only carries local options */}
-                <div className="settings-grid">
-                  <div className="setting">
+                {/* settings */}
+                <div className="settings-modal">
+                  <div className="setting-volume">
                     <div className="key">
-                      <span>{t("Pressure sensitivity")}</span>
+                      <span>{t("Volume")}</span>
+                      <span>{volume}%</span>
                     </div>
-                    <div className="value">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={volume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setVolume(v);
+                        persistSetting("volume", String(v));
+                      }}
+                    />
+                  </div>
+                  <div className="setting-hotkeys">
+                    <div className="head">
+                      <span>{t("Hotkeys")}</span>
+                      <button
+                        type="button"
+                        className="button-reset"
+                        onClick={resetHotkeys}
+                      >
+                        {t("Reset")}
+                      </button>
+                    </div>
+                    <div className="keys">
+                      {(
+                        Object.keys(DEFAULT_HOTKEYS) as (keyof Hotkeys)[]
+                      ).map((k) => (
+                        <label key={k}>
+                          <span>
+                            {t(
+                              k === "brush"
+                                ? "Brush"
+                                : k === "fill"
+                                  ? "Fill"
+                                  : k === "undo"
+                                    ? "Undo"
+                                    : k === "clear"
+                                      ? "Clear"
+                                      : "Swap",
+                            )}
+                          </span>
+                          <input
+                            value={hotkeys[k]}
+                            readOnly
+                            onFocus={() => setCaptureKey(k)}
+                            onBlur={() => setCaptureKey(null)}
+                            onKeyDown={(e) => {
+                              if (captureKey !== k) return;
+                              e.preventDefault();
+                              if (e.key.length === 1) setHotkey(k, e.key);
+                              (e.target as HTMLInputElement).blur();
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-miscellaneous">
+                    <div className="head">
+                      <span>{t("Miscellaneous")}</span>
+                    </div>
+                    <div className="row">
+                      <span>{t("Mobile Keyboard (Experimental)")}</span>
+                      <select
+                        value={mobileKeyboard}
+                        onChange={(e) => {
+                          setMobileKeyboard(e.target.value);
+                          persistSetting("mobileKeyboard", e.target.value);
+                        }}
+                      >
+                        <option value="0">{t("Disabled")}</option>
+                        <option value="1">{t("Enabled")}</option>
+                      </select>
+                    </div>
+                    <div className="row">
+                      <span>{t("Mobile Keyboard Language Layout")}</span>
+                      <select
+                        value={keyboardLayout}
+                        onChange={(e) => {
+                          setKeyboardLayout(e.target.value);
+                          persistSetting("keyboardlayout", e.target.value);
+                        }}
+                      >
+                        {KEYBOARD_LAYOUTS.map((l) => (
+                          <option key={l.code} value={l.code}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="row">
+                      <span>{t("Mobile Chat Input Layout")}</span>
+                      <select
+                        value={mobileChatLayout}
+                        onChange={(e) => {
+                          setMobileChatLayout(e.target.value);
+                          persistSetting("mobileChatLayout", e.target.value);
+                        }}
+                      >
+                        <option value="bottom">{t("Bottom")}</option>
+                        <option value="top">{t("Top")}</option>
+                      </select>
+                    </div>
+                    <div className="row">
+                      <span>{t("Brush Pressure Sensitivity")}</span>
                       <select
                         value={pressure ? "1" : "0"}
                         onChange={(e) => {
                           const on = e.target.value === "1";
                           setPressure(on);
-                          window.localStorage.setItem(
-                            "pressure",
-                            on ? "1" : "0",
-                          );
+                          persistSetting("pressure", on ? "1" : "0");
                         }}
                       >
                         <option value="1">{t("On")}</option>
                         <option value="0">{t("Off")}</option>
+                      </select>
+                    </div>
+                    <div className="row">
+                      <span>
+                        {t(
+                          "Mobile Chat Bubbles (chat messages on drawing board)",
+                        )}
+                      </span>
+                      <select
+                        value={chatBubbles}
+                        onChange={(e) => {
+                          setChatBubbles(e.target.value);
+                          persistSetting("chatBubbles", e.target.value);
+                        }}
+                      >
+                        <option value="0">{t("Enabled")}</option>
+                        <option value="1">{t("Disabled while drawing")}</option>
+                        <option value="2">{t("Disabled")}</option>
                       </select>
                     </div>
                   </div>
@@ -1409,9 +1593,16 @@ function App() {
           </div>
           <div className="game-round">
             <div className="text">
-              {round.value}/{round.total}
+              {t("Round $ of $", round.value, round.total)}
             </div>
           </div>
+          <button
+            className="gear"
+            title={t("Settings")}
+            onClick={() => setShowSettings(true)}
+          >
+            <img src="/img/settings.gif" alt={t("Settings")} />
+          </button>
           <div className="game-word">
             <div
               className={`description${
@@ -1463,34 +1654,35 @@ function App() {
 
       <div className={`shell${started ? " fit" : ""}`}>
         <aside className="panel players-panel">
-          <h3>
-            {t("Players")} ({players.length})
-          </h3>
           <ul className="players">
             {players.map((p) => (
               <li
                 key={p.id}
                 className={`${p.id === selfId ? "me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
               >
+                {(started || isPublic) && (
+                  <span className="prank">#{rankedIds.indexOf(p.id) + 1}</span>
+                )}
+                <div className="pinfo">
+                  <span className="pname">
+                    {p.name}
+                    {p.id === selfId && <span className="you"> ({t("You")})</span>}
+                  </span>
+                  {started || isPublic ? (
+                    <span className="pscore">{p.score} points</span>
+                  ) : (
+                    <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
+                      {p.isReady ? t("✓ ready") : t("not ready")}
+                    </span>
+                  )}
+                </div>
                 <div className="player-avatar">
                   <Avatar data={p.avatar} owner={p.isHost} />
                 </div>
-                <span className="pname">{p.name}</span>
-                {started || isPublic || p.score > 0 ? (
-                  // feature14: during a match the row shows the live score
-                  // (original .player-score), not the lobby ready tag;
-                  // public rooms have no ready step at all (f17)
-                  <span className="pscore">{p.score}</span>
-                ) : (
-                  <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
-                    {p.isReady ? t("✓ ready") : t("not ready")}
-                  </span>
-                )}
               </li>
             ))}
           </ul>
-          {/* f17: ready-up is a private-room step; the Start! button lives
-              in the .room form on the board (original layout) */}
+          {/* ready-up (private rooms) */}
           {!started && !isPublic && (
             <div className="lobby-actions">
               <button
@@ -1506,27 +1698,6 @@ function App() {
                     : t("Waiting for players to ready up")}
                 </p>
               )}
-            </div>
-          )}
-          {/* private rooms carry the invite in the .room form; public rooms
-              (no .room form) keep it here so friends can still join */}
-          {isPublic && (
-            <div className="invite">
-              <div className="invite-text">{t("Invite your friends!")}</div>
-              <div className="input-container">
-                <input
-                  id="invite-input"
-                  readOnly
-                  value={inviteUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <div className="link-overlay">
-                  <span>{t("Hover over me to see the invite link!")}</span>
-                </div>
-              </div>
-              <button className="copy-invite" onClick={copyInvite}>
-                {copied ? t("Copied!") : t("Copy")}
-              </button>
             </div>
           )}
         </aside>
@@ -1549,6 +1720,17 @@ function App() {
                 onLostPointerCapture={endDraw}
                 onContextMenu={(e) => e.preventDefault()}
               />
+              {(chatBubbles === "0" ||
+                (chatBubbles === "1" && phase !== "drawing")) &&
+                chat.length > 0 && (
+                  <div className="chat-bubbles">
+                    {chat.slice(-3).map((m) => (
+                      <p key={m.key}>
+                        {m.system ? m.text : `${m.playerName}: ${m.text}`}
+                      </p>
+                    ))}
+                  </div>
+                )}
               {(phase === "word_select" ||
                 phase === "round_end" ||
                 phase === "game_over") && (
@@ -1645,8 +1827,7 @@ function App() {
               )}
             </>
           ) : isPublic ? (
-            // f17 public lobby: no host, no form — the match starts itself
-            // once enough players are in (server auto-start)
+            // public lobby
             <div className="board-placeholder">
               <p className="board-title">{t("Lobby")}</p>
               <p className="hint">
@@ -1656,8 +1837,7 @@ function App() {
               </p>
             </div>
           ) : (
-            // f17 private lobby .room form (original #game-canvas .room):
-            // settings + custom words + Start! + invite, owner-editable
+            // private lobby room form
             <div className="room show">
               <div className="group-settings game-room-group">
                 <div className="items">
@@ -1755,8 +1935,9 @@ function App() {
           )}
         </section>
 
-        <aside className="panel chat-panel">
-          <h3>{t("Chat")}</h3>
+        <aside
+          className={`panel chat-panel${mobileChatLayout === "top" ? " input-top" : ""}`}
+        >
           <div className="chat-log" ref={chatLogRef}>
             {chat.length === 0 ? (
               <p className="hint">{t("Guesses and chat will appear here.")}</p>
@@ -1921,38 +2102,38 @@ function App() {
           <div className="toolbar-tools">
             <div
               className={`tool clickable ${tool === "brush" ? "selected" : ""}`}
-              title={t("Brush (B)")}
+              title={`${t("Brush")} (${hotkeys.brush})`}
               onClick={() => setTool("brush")}
             >
               <div className="icon" style={{ backgroundImage: "url(/img/pen.gif)" }} />
-              <div className="key">B</div>
+              <div className="key">{hotkeys.brush}</div>
             </div>
             <div
               className={`tool clickable ${tool === "fill" ? "selected" : ""}`}
-              title={t("Fill (F)")}
+              title={`${t("Fill")} (${hotkeys.fill})`}
               onClick={() => setTool("fill")}
             >
               <div className="icon" style={{ backgroundImage: "url(/img/fill.gif)" }} />
-              <div className="key">F</div>
+              <div className="key">{hotkeys.fill}</div>
             </div>
           </div>
           <div className="toolbar-actions">
-            <button
-              className="tool-btn"
-              title={t("Undo last stroke")}
-              disabled={!started}
+            <div
+              className="tool clickable"
+              title={`${t("Undo")} (${hotkeys.undo})`}
               onClick={undoStroke}
             >
-              <img src="/img/undo.gif" alt={t("Undo")} />
-            </button>
-            <button
-              className="tool-btn"
-              title={t("Clear canvas")}
-              disabled={!started}
+              <div className="icon" style={{ backgroundImage: "url(/img/undo.gif)" }} />
+              <div className="key">{hotkeys.undo}</div>
+            </div>
+            <div
+              className="tool clickable"
+              title={`${t("Clear")} (${hotkeys.clear})`}
               onClick={clearCanvas}
             >
-              <img src="/img/clear.gif" alt={t("Clear")} />
-            </button>
+              <div className="icon" style={{ backgroundImage: "url(/img/clear.gif)" }} />
+              <div className="key">{hotkeys.clear}</div>
+            </div>
           </div>
         </footer>
       )}

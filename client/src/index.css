@@ -709,7 +709,7 @@ select:disabled {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   /* parity: original .players-list { flex: 1 1 auto; height: 32px } —
      a fixed contribution keeps the grid row = canvas height */
   flex: 1 1 auto;
@@ -722,7 +722,6 @@ select:disabled {
   gap: 8px;
   background: var(--COLOR_PLAYER_BG_BASE);
   color: #000;
-  border-radius: var(--BORDER_RADIUS);
   padding: 5px 8px;
   font-weight: 700;
   font-size: 0.92rem;
@@ -733,8 +732,7 @@ select:disabled {
 }
 
 .players li.me {
-  background: var(--COLOR_PLAYER_ME);
-  color: #fff;
+  color: var(--COLOR_PLAYER_ME);
 }
 
 .player-avatar {
@@ -977,7 +975,7 @@ select:disabled {
   height: 32px;
   overflow-y: auto;
   margin-bottom: 10px;
-  padding: 6px;
+  padding: 0;
   background: #fff;
   border-radius: var(--BORDER_RADIUS);
   color: #000;
@@ -1498,6 +1496,15 @@ select:disabled {
 @media (max-width: 900px) {
   .shell {
     flex-direction: column;
+    width: 100%;
+  }
+
+  .board {
+    width: 100%;
+  }
+
+  body {
+    overflow-x: hidden;
   }
 
   .players-panel,
@@ -1521,6 +1528,17 @@ select:disabled {
   /* stacked layout: the toolbar spans the full width again */
   .toolbar {
     margin: 0 6px 6px;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--UNIT);
+  }
+
+  .colors {
+    flex: 1 1 180px;
+  }
+
+  .colors .color {
+    width: auto;
   }
 
   .game-word {
@@ -1867,4 +1885,121 @@ select:disabled {
   font-weight: 800;
   color: #000;
   font-variant-numeric: tabular-nums;
+}
+
+/* game bar gear */
+.game-bar .gear {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: var(--UNIT);
+  height: var(--UNIT);
+  margin: 0;
+}
+
+/* player rows */
+.prank {
+  font-weight: 800;
+}
+
+.pinfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.pinfo .pname {
+  flex: none;
+}
+
+.pinfo .pscore {
+  margin-left: 0;
+  font-size: 0.78rem;
+}
+
+.you {
+  font-weight: 700;
+}
+
+/* chat bubbles */
+.chat-bubbles {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 60%;
+  pointer-events: none;
+}
+
+.chat-bubbles p {
+  background: rgba(255, 255, 255, 0.92);
+  color: #000;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* chat input position */
+.chat-panel.input-top {
+  flex-direction: column-reverse;
+}
+
+/* settings */
+.settings-modal .setting-volume .key {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.settings-modal input[type="range"] {
+  width: 100%;
+}
+
+.settings-modal .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 800;
+  margin: 16px 0 8px;
+}
+
+.settings-modal .button-reset {
+  background: var(--COLOR_PANEL_BUTTON);
+  border-radius: var(--BORDER_RADIUS);
+  padding: 4px 12px;
+  font-weight: 800;
+}
+
+.settings-modal .button-reset:hover {
+  background: var(--COLOR_PANEL_BUTTON_HOVER);
+}
+
+.settings-modal .keys label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+  font-weight: 700;
+}
+
+.settings-modal .keys input {
+  width: 140px;
+  text-align: center;
+  font-weight: 800;
+}
+
+.settings-modal .setting-miscellaneous .row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-weight: 700;
 }
