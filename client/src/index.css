@@ -27,6 +27,9 @@
   --COLOR_CHAT_BG_BASE: #fff;
   --COLOR_GAMEBAR_TEXT: #000;
   --COLOR_GAMEBAR_WORD_DESCRIPTION: #363636;
+  --COLOR_TOOL_BASE: #fff;
+  --COLOR_TOOL_HOVER: #c5c5c5;
+  --COLOR_TOOL_ACTIVE: #ab66eb;
 }
 
 html {
@@ -147,6 +150,34 @@ select:disabled {
   background-size: 1000% 1000%;
 }
 
+.avatar .drawing {
+  display: none;
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  right: 30px;
+  top: 3px;
+  z-index: 2;
+  background-image: url(/img/pen.gif);
+  background-size: contain;
+  image-rendering: pixelated;
+  animation: icon_drawing 1s ease infinite;
+}
+
+.avatar .drawing.show {
+  display: block;
+}
+
+@keyframes icon_drawing {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
 .avatar .owner {
   position: absolute;
   width: 50%;
@@ -230,7 +261,15 @@ select:disabled {
 }
 
 .container-name-lang select {
-  width: 35%;
+  width: 120px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  height: 34px;
+}
+
+#home .panel input {
+  height: 34px;
+  font-weight: 700;
 }
 
 .avatar-customizer {
@@ -416,31 +455,29 @@ select:disabled {
 }
 
 .home-bottom .footer .section {
-  width: 360px;
+  width: 320px;
   max-width: 94vw;
   position: relative;
-  background-color: var(--COLOR_PANEL_LO);
-  border: 1px solid var(--COLOR_PANEL_BORDER);
-  border-radius: var(--BORDER_RADIUS);
-  padding: 15px;
+  margin: 10px;
+  padding: 10px;
   color: var(--COLOR_PANEL_TEXT);
 }
 
 .home-bottom .footer .section .icon {
-  float: left;
-  width: 40px;
-  height: 40px;
-  margin-right: 10px;
-  filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.3));
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: 32px;
+  height: 32px;
+  filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.25));
 }
 
 .home-bottom .footer .section h2 {
   text-align: center;
   color: #fff;
   font-size: 1.5em;
-  margin: 0 0 12px;
-  display: inline-block;
-  width: calc(100% - 50px);
+  margin: 0 0 20px;
+  width: 100%;
 }
 
 .home-bottom .footer .section b {
@@ -520,7 +557,7 @@ select:disabled {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(4, 10, 51, 0.55);
+  background: rgba(0, 0, 0, 0.55);
 }
 
 #modal .modal-wrapper {
@@ -540,7 +577,7 @@ select:disabled {
   box-shadow: 0 0 50px 0 rgba(0, 0, 0, 0.15);
   display: flex;
   flex-direction: column;
-  width: 560px;
+  width: 500px;
   max-width: 94vw;
   max-height: 90vh;
 }
@@ -619,22 +656,36 @@ select:disabled {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  /* original #game { margin: 0 8px } around a content-width wrapper:
+     centre the 1312px column with padding so stretched children
+     (bar, shell, margined toolbar) all share the same edges */
+  padding-left: max(8px, calc((100vw - 1312px) / 2));
+  padding-right: max(8px, calc((100vw - 1312px) / 2));
 }
 
+/* original #game-logo: no bar at all — the 320px logo floats on the
+   patterned background in a 90px row */
 .topbar {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--COLOR_PANEL_LO);
-  border-bottom: 2px solid var(--COLOR_PANEL_BORDER);
-  padding: 10px 16px;
-  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 90px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .topbar-logo {
-  height: 54px;
-  filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.25));
+  width: 320px;
+  max-width: 56vw;
+  height: auto;
+  filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.25));
 }
+
+/* original #game-wrapper: content-width column (200 players + gap + 800
+   canvas + gap + 300 chat = 1312) centred in the viewport; the rest of
+   the page is patterned background — no full-width blue bands */
 
 .gear {
   background: transparent;
@@ -672,6 +723,7 @@ select:disabled {
 /* parity: the original #game-wrapper has gap only — panels sit flush
    against the viewport edges (players | canvas | chat) */
 .shell {
+  margin-top: var(--BORDER_GAP);
   flex: 1;
   display: flex;
   gap: var(--BORDER_GAP);
@@ -687,8 +739,12 @@ select:disabled {
 
 /* NOTE: no `width: auto` here — it (0,2,0) would beat the panels' own
    .players-panel/.chat-panel widths (0,1,0) and size them by content */
-.shell .panel {
-  background-color: var(--COLOR_PANEL_BG);
+.shell .players-panel {
+  background-color: transparent;
+}
+
+.shell .chat-panel {
+  background-color: #fff;
 }
 
 .panel h3 {
@@ -700,11 +756,13 @@ select:disabled {
 }
 
 .players-panel {
-  /* original #game-players { width: 200px } */
+  /* original #game-players { width: 200px } — transparent, the white
+     player cards sit directly on the patterned background */
   width: 200px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  background: transparent;
 }
 
 .players {
@@ -721,15 +779,80 @@ select:disabled {
 }
 
 .players li {
-  overflow: visible;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  position: relative;
+  width: 100%;
+  height: var(--UNIT);
+  flex: 0 0 auto;
+  cursor: pointer;
   background: var(--COLOR_PLAYER_BG_BASE);
   color: #000;
-  padding: 5px 8px;
+}
+
+.players li:first-child {
+  border-radius: var(--BORDER_RADIUS) var(--BORDER_RADIUS) 0 0;
+}
+
+.players li:last-child {
+  border-radius: 0 0 var(--BORDER_RADIUS) var(--BORDER_RADIUS);
+}
+
+.player-rank {
+  position: absolute;
+  left: 6px;
+  top: 5px;
   font-weight: 700;
-  font-size: 0.92rem;
+  font-size: 1.1em;
+}
+
+.player-icons {
+  position: absolute;
+  bottom: 0;
+  left: 4px;
+  display: flex;
+  align-items: center;
+}
+
+.player-icons .icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  background-size: cover;
+  opacity: 0.7;
+}
+
+.player-icons .icon.owner {
+  background-image: url(/img/owner.gif);
+}
+
+.player-info {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 0 44px 0 30px;
+  box-sizing: border-box;
+}
+
+.player-name {
+  font-size: 1em;
+  line-height: 1em;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.players li.me .player-name {
+  color: var(--COLOR_PLAYER_ME);
+  font-weight: bolder;
+}
+
+.player-score {
+  font-size: 0.9em;
+  line-height: 1em;
 }
 
 .players li:nth-child(even) {
@@ -740,11 +863,20 @@ select:disabled {
   color: var(--COLOR_PLAYER_ME);
 }
 
-.player-avatar {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  margin-right: -14px;
+.player-avatar-container {
+  position: absolute;
+  right: 0;
+  top: -1px;
+  width: var(--UNIT);
+  height: var(--UNIT);
+}
+
+.players li:hover .player-avatar-container .avatar {
+  transform: scale(1.1);
+}
+
+.player-avatar-container .avatar {
+  transition: transform 0.1s ease-in-out;
 }
 
 .pname {
@@ -837,28 +969,30 @@ select:disabled {
 
 .board-title {
   margin: 0 0 6px;
-  font-size: 1.4rem;
-  font-weight: 900;
-  color: #124da5;
+  font-size: 2.5em;
+  font-weight: 700;
+  color: #404040;
 }
 
 .board-placeholder .hint {
-  color: #666;
+  color: #404040;
+  font-size: 1.1em;
 }
 
 /* ---------- f17: private-lobby .room form (original #game-canvas .room) ---------- */
 
 .board .room {
   position: absolute;
-  inset: 10px;
-  padding: 14px;
+  inset: var(--BORDER_GAP);
+  padding: var(--BORDER_GAP);
+  gap: var(--BORDER_GAP);
   display: flex;
   flex-direction: column;
   background: rgba(3, 8, 29, 0.8);
   color: var(--COLOR_PANEL_TEXT);
   text-align: left;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--BORDER_RADIUS);
 }
 
 .board .room .group-settings {
@@ -886,8 +1020,8 @@ select:disabled {
 }
 
 .board .room .item .key img {
-  width: 24px;
-  height: 24px;
+  width: 2.3em;
+  height: 2.3em;
   filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.3));
 }
 
@@ -980,6 +1114,10 @@ select:disabled {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  background: #fff;
+  border-radius: var(--BORDER_RADIUS);
+  padding: 0 0 0.2em;
+  color: #000;
 }
 
 .chat-log {
@@ -989,10 +1127,9 @@ select:disabled {
   flex: 1 1 auto;
   height: 32px;
   overflow-y: auto;
-  margin-bottom: 10px;
-  padding: 0;
-  background: #fff;
-  border-radius: var(--BORDER_RADIUS);
+  margin-bottom: 0;
+  padding-top: 0.2em;
+  background: transparent;
   color: #000;
 }
 
@@ -1013,10 +1150,10 @@ select:disabled {
   gap: var(--BORDER_GAP);
   height: var(--UNIT);
   justify-content: flex-start;
-  background: #fff;
+  background: transparent;
   /* parity: the original toolbar sits in the canvas column only
      (grid-area: tools) — 200px players + gap left, 300px chat + gap right */
-  margin: 0 calc(300px + var(--BORDER_GAP)) var(--BORDER_GAP)
+  margin: var(--BORDER_GAP) calc(300px + var(--BORDER_GAP)) var(--BORDER_GAP)
     calc(200px + var(--BORDER_GAP));
   padding: 0;
   border-radius: var(--BORDER_RADIUS);
@@ -1076,10 +1213,14 @@ select:disabled {
   image-rendering: pixelated;
 }
 
+.tool.selected {
+  background: var(--COLOR_TOOL_ACTIVE);
+}
+
 .tool.selected .icon,
 .tool:hover .icon {
   opacity: 1;
-  filter: none;
+  filter: var(--DROPSHADOW);
 }
 
 .tool .key {
@@ -1105,8 +1246,6 @@ select:disabled {
   max-height: 100%;
   aspect-ratio: 4 / 3;
   border-radius: var(--BORDER_RADIUS);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
-  border: 2px solid var(--COLOR_PANEL_BORDER);
   image-rendering: pixelated;
   cursor: crosshair;
   touch-action: none;
@@ -1116,7 +1255,7 @@ select:disabled {
    #game-word / #game-canvas .overlay) ---------- */
 
 .game-bar {
-  margin: 6px 6px 0;
+  margin-top: var(--BORDER_GAP);
   height: var(--UNIT);
   background: var(--COLOR_CHAT_BG_BASE);
   border-radius: var(--BORDER_RADIUS);
@@ -1531,8 +1670,13 @@ select:disabled {
     grid-area: topbar;
   }
 
+  .game.in-room .topbar {
+    display: none;
+  }
+
   .game-bar {
     grid-area: gamebar;
+    margin: 0;
   }
 
   .board {
@@ -1825,6 +1969,8 @@ select:disabled {
 }
 
 .chat-form .chat-input {
+  height: 2.2em;
+  padding: 0.2em;
   padding-right: 2em;
 }
 
@@ -1852,6 +1998,7 @@ select:disabled {
 /* the player list scrolls inside its box too (original .players-list) */
 .players {
   overflow-y: auto;
+  overflow-x: hidden;
   min-height: 0;
 }
 
@@ -1959,7 +2106,7 @@ select:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* game bar gear */
+/* game bar gear (original #game-settings) */
 .game-bar .gear {
   position: absolute;
   right: 0;
@@ -1969,27 +2116,39 @@ select:disabled {
   margin: 0;
 }
 
+.game-bar .gear img {
+  width: 42px;
+  height: 42px;
+}
+
+.gear-label {
+  position: absolute;
+  right: calc(100% - 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: #2a51d1;
+  color: #fff;
+  font-size: 0.9em;
+  font-weight: 800;
+  padding: 4px 12px 4px 10px;
+  border-radius: var(--BORDER_RADIUS) 0 0 var(--BORDER_RADIUS);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-in-out;
+}
+
+.gear:hover .gear-label {
+  opacity: 1;
+}
+
 /* player rows */
 .prank {
   font-weight: 800;
 }
 
-.pinfo {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-  text-align: center;
-}
-
-.pinfo .pname {
-  flex: none;
-}
-
-.pinfo .pscore {
-  margin-left: 0;
-  font-size: 0.78rem;
+.players li.guessed.me .player-name {
+  color: var(--COLOR_PLAYER_ME_GUESSED);
 }
 
 .you {
@@ -2055,8 +2214,8 @@ select:disabled {
 }
 
 .likes img {
-  width: 34px;
-  height: 34px;
+  width: 48px;
+  height: 48px;
   display: block;
   image-rendering: pixelated;
 }
@@ -2245,16 +2404,14 @@ select:disabled {
   flex: 0 0 auto;
 }
 
-/* owner crown under the rank */
-.prank {
+/* ready check lives in the player-icons row (bottom-left, like the
+   original owner icon) */
+.player-icons .ready-check {
+  width: 24px;
+  height: 24px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 1px;
-}
-
-.owner-icon {
-  width: 14px;
-  height: 14px;
-  image-rendering: pixelated;
+  justify-content: center;
+  color: #17db17;
+  font-weight: 900;
 }

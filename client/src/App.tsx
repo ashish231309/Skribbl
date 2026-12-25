@@ -126,7 +126,15 @@ const randomAvatar = (): Avatar => [
 const cellPos = (i: number) =>
   `${((i % 10) * 100) / 9}% ${((Math.floor(i / 10)) * 100) / 9}%`;
 
-function Avatar({ data, owner }: { data: Avatar; owner?: boolean }) {
+function Avatar({
+  data,
+  owner,
+  drawing,
+}: {
+  data: Avatar;
+  owner?: boolean;
+  drawing?: boolean;
+}) {
   return (
     <div className="avatar">
       <div className="color" style={{ backgroundPosition: cellPos(data[0]) }} />
@@ -135,6 +143,7 @@ function Avatar({ data, owner }: { data: Avatar; owner?: boolean }) {
       {data[3] >= 0 && (
         <div className="special" style={{ backgroundPosition: cellPos(data[3]) }} />
       )}
+      {drawing && <div className="drawing show" />}
       {owner && <div className="owner" />}
     </div>
   );
@@ -1667,6 +1676,7 @@ function App() {
             title={t("Settings")}
             onClick={() => setShowSettings(true)}
           >
+            <span className="gear-label">{t("Settings")}</span>
             <img src="/img/settings.gif" alt={t("Settings")} />
           </button>
           <div className="game-word">
@@ -1724,28 +1734,34 @@ function App() {
             {players.map((p) => (
               <li
                 key={p.id}
-                className={`${p.id === selfId ? "me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
+                className={`player${p.id === selfId ? " me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
               >
-                <span className="prank">
+                <span className="player-rank">
                   #{rankedIds.indexOf(p.id) + 1}
+                </span>
+                <span className="player-icons">
                   {p.isHost && (
-                    <img className="owner-icon" src="/img/crown.gif" alt="" />
+                    <span className="icon owner" title={t("Room owner")} />
+                  )}
+                  {!started && !isPublic && p.isReady && (
+                    <span className="ready-check" title={t("Ready \u2713")}>
+                      {"\u2713"}
+                    </span>
                   )}
                 </span>
-                <div className="pinfo">
-                  <span className="pname">
+                <div className="player-info">
+                  <span className="player-name">
                     {p.name}
                     {p.id === selfId && <span className="you"> ({t("You")})</span>}
                   </span>
-                  <span className="pscore">{p.score} points</span>
+                  <span className="player-score">{p.score} points</span>
                 </div>
-                {!started && !isPublic && p.isReady && (
-                  <span className="ready-check" title={t("Ready ✓")}>
-                    ✓
-                  </span>
-                )}
-                <div className="player-avatar">
-                  <Avatar data={p.avatar} owner={p.isHost} />
+                <div className="player-avatar-container">
+                  <Avatar
+                    data={p.avatar}
+                    owner={p.isHost}
+                    drawing={p.id === drawerId && phase === "drawing"}
+                  />
                 </div>
               </li>
             ))}
