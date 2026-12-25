@@ -3172,6 +3172,12 @@ select:disabled {
   transform: translateY(1px);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
 }
+/* with a chip present the round group is taller than the round text
+   alone -- recentre it in the 48px bar instead of sitting on the
+   bottom edge (top:14px was tuned for the text height) */
+.game-round:has(.game-room-code) {
+  top: 8px;
+}
 .button-start.is-blocked {
   opacity: 0.55;
 }
