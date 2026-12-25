@@ -422,6 +422,14 @@ function App() {
         color: "var(--COLOR_CHAT_TEXT_JOIN)",
       });
     };
+    const onOwnerChanged = (data: { playerName: string }) =>
+      pushChat({
+        playerId: "",
+        playerName: "",
+        text: tAt("$ is now the room owner!", data.playerName),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_OWNER)",
+      });
     const onLeft = (data: {
       playerId: string;
       playerName?: string;
@@ -649,6 +657,7 @@ function App() {
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onJoined);
+    socket.on("owner_changed", onOwnerChanged);
     socket.on("player_left", onLeft);
     socket.on("player_ready", onPlayers);
     socket.on("chat_message", onChatMessage);
@@ -669,6 +678,7 @@ function App() {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       socket.off("player_joined", onJoined);
+      socket.off("owner_changed", onOwnerChanged);
       socket.off("player_left", onLeft);
       socket.off("player_ready", onPlayers);
       socket.off("chat_message", onChatMessage);
@@ -1438,7 +1448,7 @@ function App() {
         : isHiddenMode && !revealedWord
           ? t("WORD HIDDEN")
           : t("GUESS THIS")
-      : phase === "word_select"
+      : phase === "word_select" || phase === "lobby"
         ? t("WAITING")
         : ""; // round_end / game_over: the canvas overlay takes over
   const showWordBar = phase === "drawing" && isDrawer;
@@ -1466,7 +1476,7 @@ function App() {
         <a className="topbar-logo-link" href="/">
           <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
         </a>
-        {!started && (
+        {!roomId && (
           <button
             className="gear"
             title={t("Settings")}
@@ -1638,14 +1648,18 @@ function App() {
         </div>
       )}
 
-      {started && (
+      {roomId && (
         <div className="game-bar">
           <div className="game-clock">
             <div className="text">{timeLeft}</div>
           </div>
           <div className="game-round">
             <div className="text">
-              {t("Round $ of $", round.value, round.total)}
+              {t(
+                "Round $ of $",
+                started ? round.value : 1,
+                started ? round.total : (roomSettings?.rounds ?? DEFAULT_SETTINGS.rounds),
+              )}
             </div>
           </div>
           <button
@@ -1712,22 +1726,19 @@ function App() {
                 key={p.id}
                 className={`${p.id === selfId ? "me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
               >
-                {(started || isPublic) && (
-                  <span className="prank">#{rankedIds.indexOf(p.id) + 1}</span>
-                )}
+                <span className="prank">#{rankedIds.indexOf(p.id) + 1}</span>
                 <div className="pinfo">
                   <span className="pname">
                     {p.name}
                     {p.id === selfId && <span className="you"> ({t("You")})</span>}
                   </span>
-                  {started || isPublic ? (
-                    <span className="pscore">{p.score} points</span>
-                  ) : (
-                    <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
-                      {p.isReady ? t("✓ ready") : t("not ready")}
-                    </span>
-                  )}
+                  <span className="pscore">{p.score} points</span>
                 </div>
+                {!started && !isPublic && p.isReady && (
+                  <span className="ready-check" title={t("Ready ✓")}>
+                    ✓
+                  </span>
+                )}
                 <div className="player-avatar">
                   <Avatar data={p.avatar} owner={p.isHost} />
                 </div>
@@ -1981,15 +1992,6 @@ function App() {
                   disabled={!isHost}
                 />
               </div>
-              <button
-                id="button-start-game"
-                type="button"
-                className="button-play button-start"
-                onClick={startGame}
-                disabled={!isHost || !allReady}
-              >
-                {t("Start!")}
-              </button>
               <div id="game-invite" className="invite">
                 <div className="input-container">
                   <input
@@ -2009,6 +2011,15 @@ function App() {
                   onClick={copyInvite}
                 >
                   {copied ? t("Copied!") : t("Copy")}
+                </button>
+                <button
+                  id="button-start-game"
+                  type="button"
+                  className="button-play button-start"
+                  onClick={startGame}
+                  disabled={!isHost || !allReady}
+                >
+                  {t("Start!")}
                 </button>
               </div>
             </div>
@@ -2075,10 +2086,8 @@ function App() {
 
       {started && (
         <footer
-          className="toolbar"
-          /* original hides the toolbar until the drawer has a word (and for
-             guessers all round) — visibility keeps the row height stable */
-          style={{ visibility: showToolbar ? undefined : "hidden" }}
+          className={`toolbar${showToolbar ? "" : " toolbar-hidden"}`}
+          /* hidden until the drawer has a word (and for guessers) */
         >
           <div
             className="color-preview"

@@ -190,9 +190,8 @@ select:disabled {
 .logo-big .avatar-container {
   margin-top: 10px;
   width: min(94vw, 416px);
-  height: 48px;
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 4px;
   filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.25));
 }
@@ -200,10 +199,9 @@ select:disabled {
 .logo-big .avatar-container .avatar {
   cursor: pointer;
   pointer-events: all;
-  flex: 1 1 0;
-  width: auto;
+  min-width: 0;
+  width: 100%;
   height: auto;
-  max-width: 48px;
   aspect-ratio: 1;
 }
 
@@ -806,6 +804,7 @@ select:disabled {
 }
 
 .board {
+  position: relative;
   flex: 1;
   background: #fff;
   border-radius: var(--BORDER_RADIUS);
@@ -848,16 +847,16 @@ select:disabled {
 /* ---------- f17: private-lobby .room form (original #game-canvas .room) ---------- */
 
 .board .room {
-  position: relative;
-  height: 100%;
-  width: 100%;
-  padding: var(--BORDER_GAP);
+  position: absolute;
+  inset: 10px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   background: rgba(3, 8, 29, 0.8);
   color: var(--COLOR_PANEL_TEXT);
   text-align: left;
-  overflow-y: auto;
+  overflow: hidden;
+  border-radius: 6px;
 }
 
 .board .room .group-settings {
@@ -942,7 +941,7 @@ select:disabled {
 
 .board .room textarea {
   flex: 1 1 auto;
-  min-height: 96px;
+  min-height: 48px;
   font-size: 1.1em;
   width: 100%;
   resize: none;
@@ -951,14 +950,15 @@ select:disabled {
 }
 
 .board .room #button-start-game {
-  flex: 0 0 auto;
-  margin-top: var(--BORDER_GAP);
-  font-size: 1.8em;
-  height: 54px;
+  flex: 1 1 30%;
+  font-size: 1.5em;
+  height: auto;
 }
 
 .board .room #game-invite {
   flex: 0 0 auto;
+  display: flex;
+  gap: var(--BORDER_GAP);
   flex-direction: row;
   align-items: stretch;
   margin-top: var(--BORDER_GAP);
@@ -1509,19 +1509,38 @@ select:disabled {
 /* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
-  .shell {
+  .game.in-room {
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
+      "topbar topbar"
+      "gamebar gamebar"
       "board board"
+      "tools tools"
       "players chat";
-    grid-template-rows: auto minmax(140px, 1fr);
-    width: 100%;
+    grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  }
+
+  .shell {
+    display: contents;
+  }
+
+  .topbar {
+    grid-area: topbar;
+  }
+
+  .game-bar {
+    grid-area: gamebar;
   }
 
   .board {
     grid-area: board;
     width: 100%;
+    min-width: 0;
+  }
+
+  .toolbar {
+    grid-area: tools;
   }
 
   body {
@@ -2107,10 +2126,6 @@ select:disabled {
     overflow: hidden;
   }
 
-  .shell {
-    min-height: 0;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
 
   .players-panel,
   .chat-panel {
@@ -2122,7 +2137,7 @@ select:disabled {
   }
 
   .game.in-room .board .room {
-    height: 100%;
+    height: auto;
     overflow-y: auto;
   }
 
@@ -2208,4 +2223,22 @@ select:disabled {
     line-height: 1;
     color: #000;
   }
+}
+
+/* hidden toolbar */
+.toolbar.toolbar-hidden {
+  visibility: hidden;
+}
+
+@media (max-width: 900px) {
+  .toolbar.toolbar-hidden {
+    display: none;
+  }
+}
+
+/* ready check in the lobby player rows */
+.ready-check {
+  color: #17db17;
+  font-weight: 900;
+  flex: 0 0 auto;
 }

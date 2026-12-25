@@ -170,7 +170,7 @@ export class MessageHandler {
     this.rooms.set(id, room);
     this.membership.set(socket.id, id);
     socket.join(id);
-    void player;
+    this.io.to(id).emit("owner_changed", { playerName: player.name });
     ack?.(this.ackFor(room, socket.id));
   }
 
@@ -315,6 +315,7 @@ export class MessageHandler {
     const room = this.rooms.get(roomId);
     if (!room) return;
     const leavingName = room.getPlayer(socket.id)?.name ?? "";
+    const wasHost = room.getPlayer(socket.id)?.isHost === true;
     room.removePlayer(socket.id);
     if (room.players.size ===0) {
       if (room.autoStartTimer) {
@@ -329,6 +330,12 @@ export class MessageHandler {
       playerName: leavingName,
       players: this.playerList(room),
     });
+    if (wasHost) {
+      const host = room.host;
+      if (host) {
+        this.io.to(roomId).emit("owner_changed", { playerName: host.name });
+      }
+    }
     // feature10: the drawer left mid-selection -> no soft-lock; feature11
     // continues the seat rotation with the next player
     const game = room.game;
