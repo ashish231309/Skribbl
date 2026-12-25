@@ -1067,6 +1067,24 @@ function App() {
     });
   };
   const isDrawer = selfId !== null && selfId === drawerId;
+  // original tool cursors (bundle yt()): brush/eraser use a generated
+  // disc on a 42x42 canvas (filled, current size in px, black stroke,
+  // centre hotspot); fill uses the bucket image. Drawer + drawing only.
+  const cursorUrl = useMemo(() => {
+    if (!isDrawer || phase !== "drawing" || tool === "fill") return null;
+    const c = document.createElement("canvas");
+    c.width = 42;
+    c.height = 42;
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+    ctx.beginPath();
+    ctx.arc(21, 21, SIZES[sizeIdx] / 2, 0, Math.PI * 2);
+    ctx.fillStyle = tool === "eraser" ? "#ffffff" : colorRgb(colorIdx);
+    ctx.fill();
+    ctx.strokeStyle = "#000";
+    ctx.stroke();
+    return `url(${c.toDataURL()}) 21 21, default`;
+  }, [isDrawer, phase, tool, sizeIdx, colorIdx]);
   const showToolbar = started && phase === "drawing" && isDrawer;
   const drawerPlayer = players.find((p) => p.id === drawerId);
 
@@ -2054,7 +2072,9 @@ function App() {
             height={600}
             style={{
               cursor:
-                tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
+                tool === "fill"
+                  ? "url(/img/fill_cur.png) 7 38, default"
+                  : (cursorUrl ?? undefined),
               pointerEvents: started ? undefined : "none",
             }}
             onPointerDown={startDraw}
