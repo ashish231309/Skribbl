@@ -1067,24 +1067,29 @@ function App() {
     });
   };
   const isDrawer = selfId !== null && selfId === drawerId;
-  // original tool cursors (bundle yt()): brush/eraser use a generated
-  // disc on a 42x42 canvas (filled, current size in px, black stroke,
-  // centre hotspot); fill uses the bucket image. Drawer + drawing only.
-  const cursorUrl = useMemo(() => {
-    if (!isDrawer || phase !== "drawing" || tool === "fill") return null;
-    const c = document.createElement("canvas");
-    c.width = 42;
-    c.height = 42;
-    const ctx = c.getContext("2d");
-    if (!ctx) return null;
-    ctx.beginPath();
-    ctx.arc(21, 21, SIZES[sizeIdx] / 2, 0, Math.PI * 2);
-    ctx.fillStyle = tool === "eraser" ? "#ffffff" : colorRgb(colorIdx);
-    ctx.fill();
-    ctx.strokeStyle = "#000";
-    ctx.stroke();
-    return `url(${c.toDataURL()}) 21 21, default`;
-  }, [isDrawer, phase, tool, sizeIdx, colorIdx]);
+  // original tool cursors (bundle yt()): brush/eraser show a filled disc
+  // whose diameter is the selected size, fill shows the bucket image.
+  // The disc is a rendered follower element (the data-URL CSS cursor
+  // proved unreliable cross-browser), native cursor hidden while active.
+  const discActive = isDrawer && phase === "drawing" && tool !== "fill";
+  const cursorDiscRef = useRef<HTMLDivElement>(null);
+  const updateCursorDisc = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const el = cursorDiscRef.current;
+    const canvas = canvasRef.current;
+    if (!el || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const d = SIZES[sizeIdx] * (rect.width / 800);
+    el.style.display = "block";
+    el.style.width = `${d}px`;
+    el.style.height = `${d}px`;
+    el.style.transform = `translate(${e.nativeEvent.offsetX - d / 2}px, ${
+      e.nativeEvent.offsetY - d / 2
+    }px)`;
+  };
+  const hideCursorDisc = () => {
+    const el = cursorDiscRef.current;
+    if (el) el.style.display = "none";
+  };
   const showToolbar = started && phase === "drawing" && isDrawer;
   const drawerPlayer = players.find((p) => p.id === drawerId);
 
@@ -2074,15 +2079,30 @@ function App() {
               cursor:
                 tool === "fill"
                   ? "url(/img/fill_cur.png) 7 38, default"
-                  : (cursorUrl ?? undefined),
+                  : discActive
+                    ? "none"
+                    : undefined,
               pointerEvents: started ? undefined : "none",
             }}
             onPointerDown={startDraw}
-            onPointerMove={moveDraw}
+            onPointerMove={(e) => {
+              moveDraw(e);
+              if (discActive) updateCursorDisc(e);
+            }}
+            onPointerLeave={hideCursorDisc}
             onPointerUp={endDraw}
             onLostPointerCapture={endDraw}
             onContextMenu={(e) => e.preventDefault()}
           />
+          {discActive && (
+            <div
+              ref={cursorDiscRef}
+              className="cursor-disc"
+              style={{
+                background: tool === "eraser" ? "#ffffff" : colorRgb(colorIdx),
+              }}
+            />
+          )}
           {started ? (
             <>
               {bubbles.length > 0 && (

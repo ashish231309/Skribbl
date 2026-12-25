@@ -1233,6 +1233,20 @@ select:disabled {
   pointer-events: none;
 }
 
+/* circular tool cursor disc (brush = current colour, eraser = white);
+   diameter is set from the selected size while moving over the canvas */
+.cursor-disc {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid #000;
+  z-index: 40;
+  will-change: transform;
+}
+
 .game-canvas {
   display: block;
   background: #fff;
@@ -1247,7 +1261,7 @@ select:disabled {
   aspect-ratio: 4 / 3;
   border-radius: var(--BORDER_RADIUS);
   image-rendering: pixelated;
-  cursor: crosshair;
+  cursor: default;
   touch-action: none;
 }
 
