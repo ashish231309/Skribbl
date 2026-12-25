@@ -1334,6 +1334,9 @@ select:disabled {
 .game-word .hints .container .hint {
   width: 1ch;
   flex: 0 0 auto;
+  /* original: hint letters inherit the gamebar text colour (black) --
+     the generic .hint colour is a pale blue that washes out on white */
+  color: var(--COLOR_GAMEBAR_TEXT);
 }
 .game-word .hints .container .hint.uncover {
   animation: hint_uncover 0.8s ease-in-out 1;
@@ -2595,6 +2598,7 @@ select:disabled {
   .game.in-room {
     height: 100vh;
     height: 100dvh;
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -2886,15 +2890,18 @@ select:disabled {
     display: grid;
     height: 100vh;
     height: 100dvh;
+    /* base .game has min-height:100vh (taller than the visible area on
+       phones with browser chrome) -- release it so the dvh lock fits */
+    min-height: 0;
     overflow: hidden;
     grid-template-columns: calc(50% - var(--BORDER_GAP) / 2) calc(50% - var(--BORDER_GAP) / 2);
-    grid-template-rows: var(--UNIT) min-content var(--UNIT) minmax(0, 1fr) min-content;
+    grid-template-rows: var(--UNIT) min-content var(--UNIT) min-content minmax(0, 1fr);
     grid-template-areas:
       "gamebar gamebar"
       "board board"
       "tools tools"
-      "players chat"
-      "input input";
+      "input input"
+      "players chat";
   }
   .game.in-room.input-top {
     grid-template-rows: var(--UNIT) min-content min-content var(--UNIT) minmax(0, 1fr);
