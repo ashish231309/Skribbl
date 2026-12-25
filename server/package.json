@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc && node -e \"require('fs').copyFileSync('src/words.json','dist/words.json')\"",
+    "build": "tsc && node -e \"const fs=require('fs');fs.copyFileSync('src/words.json','dist/words.json');fs.cpSync('src/words','dist/words',{recursive:true})\"",
     "start": "node dist/index.js"
   },
   "dependencies": {

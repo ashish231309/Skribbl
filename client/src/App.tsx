@@ -20,6 +20,28 @@ interface Settings {
   drawTime: number;
   wordCount: number;
   hints: number;
+  lang: number; // word language index (original #item-settings-language)
+  wordMode: number; // 0 normal, 1 hidden, 2 combination (original #item-settings-mode)
+  customWordsonly: boolean; // draw only from the host's custom word list
+}
+
+// f17: everything a client needs to reconstruct a match it joins mid-game
+// (phase, timer, revealed hints, stroke history, guessed players, winners).
+// The word itself is only present for the drawer or during the reveal.
+interface JoinGameState {
+  phase: "lobby" | "word_select" | "drawing" | "round_end" | "game_over";
+  round: number;
+  totalRounds: number;
+  drawerId: string;
+  wordLength: number;
+  wordLengths?: [number, number] | null; // combination mode slot layout
+  word: string; // drawer / reveal only — guessers stay blind
+  timeLeft: number;
+  reason?: string; // round_end: why the round ended
+  revealed: { index: number; letter: string }[]; // hint pairs shown so far
+  strokes: Stroke[];
+  guessedIds: string[];
+  winners?: { id: string; name: string; score: number }[]; // game_over
 }
 
 interface JoinAck {
@@ -28,6 +50,8 @@ interface JoinAck {
   players?: PlayerInfo[];
   settings?: Settings;
   selfId?: string;
+  isPublic?: boolean;
+  game?: JoinGameState | null;
   error?: string;
 }
 
@@ -42,6 +66,9 @@ const DEFAULT_SETTINGS: Settings = {
   drawTime: 80,
   wordCount: 3,
   hints: 2,
+  lang: 0,
+  wordMode: 0,
+  customWordsonly: false,
 };
 
 const DRAW_TIME_OPTIONS = [
@@ -62,17 +89,25 @@ const LANGUAGES: [string, string][] = [
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
+// room form fields in the original .room order (players, language, drawtime,
+// rounds, game mode, word count, hints); optionLabels overrides the numeric
+// caption (language names are autonyms, modes go through t())
+const LANGUAGE_NAMES = LANGUAGES.map(([, n]) => n);
 const SETTINGS_FIELDS: {
   key: keyof Settings;
+  id: string;
   label: string;
   icon: string;
   options: number[];
+  optionLabels?: string[];
 }[] = [
-  { key: "maxPlayers", label: "Players", icon: "setting_1", options: range(2, 20) },
-  { key: "rounds", label: "Rounds", icon: "setting_3", options: range(2, 10) },
-  { key: "drawTime", label: "Drawtime", icon: "setting_2", options: DRAW_TIME_OPTIONS },
-  { key: "wordCount", label: "Word Count", icon: "setting_4", options: range(1, 5) },
-  { key: "hints", label: "Hints", icon: "setting_5", options: range(0, 5) },
+  { key: "maxPlayers", id: "item-settings-slots", label: "Players", icon: "setting_1", options: range(2, 20) },
+  { key: "lang", id: "item-settings-language", label: "Language", icon: "setting_0", options: range(0, 27), optionLabels: LANGUAGE_NAMES },
+  { key: "drawTime", id: "item-settings-drawtime", label: "Drawtime", icon: "setting_2", options: DRAW_TIME_OPTIONS },
+  { key: "rounds", id: "item-settings-rounds", label: "Rounds", icon: "setting_3", options: range(2, 10) },
+  { key: "wordMode", id: "item-settings-mode", label: "Game Mode", icon: "setting_6", options: [0, 1, 2], optionLabels: ["Normal", "Hidden", "Combination"] },
+  { key: "wordCount", id: "item-settings-wordcount", label: "Word Count", icon: "setting_4", options: range(1, 5) },
+  { key: "hints", id: "item-settings-hints", label: "Hints", icon: "setting_5", options: range(0, 5) },
 ];
 
 const TUTORIAL_STEPS = [1, 2, 3, 4, 5];
@@ -145,12 +180,23 @@ const colorRgb = (i: number) => `rgb(${PALETTE[i].join(",")})`;
 
 function App() {
   const [connected, setConnected] = useState(socket.connected);
-  const [name, setName] = useState("");
+  // original le(): name + lang are persisted across visits (localStorage)
+  const [name, setName] = useState(
+    () => window.localStorage.getItem("name") ?? "",
+  );
+  useEffect(() => {
+    window.localStorage.setItem("name", name);
+  }, [name]);
   const [lang, setLang] = useState(
-    () => window.localStorage.getItem("language") ?? "0",
+    () =>
+      window.localStorage.getItem("language") ??
+      window.localStorage.getItem("lang") ??
+      "0",
   );
   useEffect(() => {
     window.localStorage.setItem("language", lang);
+    window.localStorage.setItem("lang", lang);
+    window.localStorage.setItem("displaylang", lang);
   }, [lang]);
   // t() supports "$" placeholders (filled in order, like the original E())
   const t = (s: string, ...args: (string | number)[]) => {
@@ -200,6 +246,10 @@ function App() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
   const [roomSettings, setRoomSettings] = useState<Settings | null>(null);
+  // f17: public rooms have no host/ready/start/settings UI (server-enforced)
+  const [isPublic, setIsPublic] = useState(false);
+  // f17: host's custom word list for the .room form (sent with start_game)
+  const [customWords, setCustomWords] = useState("");
   const [selfId, setSelfId] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   // feature10: turn state — who draws and whether the word was chosen yet
@@ -220,6 +270,9 @@ function App() {
   const [wordOptions, setWordOptions] = useState<string[]>([]);
   const [myWord, setMyWord] = useState(""); // the drawer's chosen word
   const [wordLength, setWordLength] = useState(0); // guessers only: blank count
+  // f17 combination mode: [len1, len2] slot layout + the first picked word
+  const [wordLengths, setWordLengths] = useState<[number, number] | null>(null);
+  const [combinationFirst, setCombinationFirst] = useState<string | null>(null);
   // feature11: round counter, countdown and reveal state
   const [round, setRound] = useState({ value: 1, total: 1 });
   const [timeLeft, setTimeLeft] = useState(0);
@@ -350,6 +403,8 @@ function App() {
       setWordOptions(data.wordOptions ?? []);
       setMyWord("");
       setWordLength(0);
+      setWordLengths(null);
+      setCombinationFirst(null);
       setRound({ value: data.round, total: data.totalRounds });
       drawTimeRef.current = data.drawTime;
       setTimeLeft(data.drawTime); // full time shown while the word is picked
@@ -372,11 +427,18 @@ function App() {
       });
     };
     // feature10: word picked — drawing begins; the word itself stays server-side
-    const onWordChosen = (data: { drawerId: string; wordLength: number }) => {
+    // f17: combination mode also carries wordLengths [l1, l2] for the slots
+    const onWordChosen = (data: {
+      drawerId: string;
+      wordLength: number;
+      wordLengths?: [number, number] | null;
+    }) => {
       setPhase("drawing");
       setDrawerId(data.drawerId);
       drawerIdRef.current = data.drawerId;
       setWordLength(data.wordLength);
+      setWordLengths(data.wordLengths ?? null);
+      setCombinationFirst(null);
       setTimeLeft(drawTimeRef.current); // #game-clock counts down from here
     };
     // feature14: authoritative score lists (guess_result + round_end) —
@@ -557,6 +619,8 @@ function App() {
 
   // original clears the canvas to opaque white (Jt) — every pixel stays opaque so
   // fill never has to deal with transparency
+  // f17: a mid-game joiner replays the stroke history the ack carried
+  // (original drawCommands replay on login) right after the white-out
   useEffect(() => {
     if (!started) return;
     const canvas = canvasRef.current;
@@ -564,15 +628,67 @@ function App() {
     if (!canvas || !ctx) return;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const { stroke } of strokesRef.current) {
+      renderStroke(stroke);
+    }
   }, [started]);
+
+  // f17: rebuild a running match from the join ack's game snapshot — the
+  // original login payload carries state + drawCommands so late joiners and
+  // reconnects land mid-game instead of in the lobby. The word only arrives
+  // for the drawer (myWord) or during the reveal (roundEndInfo); guessers
+  // get blanks + the hints revealed so far, never the word.
+  const applyJoinGame = (game: JoinGameState, self: string, settings: Settings) => {
+    setStarted(true);
+    setPhase(game.phase);
+    setDrawerId(game.drawerId);
+    drawerIdRef.current = game.drawerId;
+    setRound({ value: game.round, total: game.totalRounds });
+    drawTimeRef.current = settings.drawTime;
+    setTimeLeft(game.timeLeft);
+    setWordLength(game.wordLength);
+    setWordLengths(game.wordLengths ?? null);
+    setWordOptions([]);
+    setCombinationFirst(null);
+    strokesRef.current = (game.strokes ?? []).map((stroke) => ({
+      owner: game.drawerId,
+      stroke,
+    }));
+    const guessed = new Set(game.guessedIds ?? []);
+    guessedRef.current = guessed;
+    setGuessedIds(new Set(guessed));
+    const hints: Record<number, string> = {};
+    for (const h of game.revealed ?? []) hints[h.index] = h.letter;
+    setHintMap(hints);
+    const iAmDrawer = game.drawerId === self;
+    setMyWord(iAmDrawer ? game.word : "");
+    setRevealedWord(iAmDrawer ? game.word : "");
+    if (game.phase === "round_end") {
+      setRoundEndInfo({ word: game.word, reason: game.reason ?? "time" });
+    } else {
+      setRoundEndInfo(null);
+    }
+    if (game.phase === "game_over" && game.winners) setWinners(game.winners);
+  };
 
   const handleAck = (res: JoinAck) => {
     if (res?.ok && res.roomId) {
       setRoomId(res.roomId);
-      setPlayers(res.players ?? []);
+      const joinedPlayers = res.players ?? [];
+      playersRef.current = joinedPlayers;
+      setPlayers(joinedPlayers);
+      const settings = res.settings ?? DEFAULT_SETTINGS;
       setRoomSettings(res.settings ?? null);
-      setSelfId(res.selfId ?? null);
+      const self = res.selfId ?? null;
+      setSelfId(self);
+      setIsPublic(Boolean(res.isPublic));
       setError("");
+      if (res.game && self) {
+        applyJoinGame(res.game, self, settings);
+      } else {
+        setStarted(false);
+        setPhase("lobby");
+      }
       if (window.location.search) {
         window.history.replaceState({}, "", window.location.pathname);
       }
@@ -581,11 +697,23 @@ function App() {
     }
   };
 
+  // original login sends the home-screen language with every join/create;
+  // a private room's word language defaults to it (host can change it later
+  // in the .room form)
+  const homeLang = () => {
+    const n = Number(lang);
+    return Number.isInteger(n) && n >= 0 && n <= 27 ? n : 0;
+  };
+
   const createRoom = (withSettings: Settings) => {
     setError("");
     socket.emit(
       "create_room",
-      { hostName: name, settings: withSettings, avatar },
+      {
+        hostName: name,
+        settings: { ...withSettings, lang: homeLang() },
+        avatar,
+      },
       handleAck,
     );
   };
@@ -599,25 +727,39 @@ function App() {
     );
   };
 
-  // Play!: PDF public-room feature — random open public room, else a new one
+  // Play!: join a random open public room, else a new one (original sends
+  // lang=<home selection>; the server seeds a fresh public room with it)
   const joinPublic = () => {
     setError("");
     socket.emit(
       "join_public",
-      { playerName: name, avatar },
+      { playerName: name, avatar, lang: homeLang() },
       handleAck,
     );
   };
 
-  // gear modal: host edits room settings, server broadcasts settings_updated
+  // .room form: host edits room settings, server broadcasts settings_updated
+  // (the server validates the FULL object — partial payloads reset the rest)
+  const sendSettings = (next: Settings) => {
+    setRoomSettings(next);
+    socket.emit("update_settings", { settings: next }, (res: { ok: boolean; error?: string }) => {
+      if (!res?.ok) setError(res?.error ?? t("Could not update settings"));
+    });
+  };
+
   const updateRoomSetting =
     (key: keyof Settings) => (e: React.ChangeEvent<HTMLSelectElement>) => {
       const next = { ...(roomSettings ?? DEFAULT_SETTINGS), [key]: Number(e.target.value) };
-      setRoomSettings(next);
-      socket.emit("update_settings", { settings: next }, (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok) setError(res?.error ?? t("Could not update settings"));
-      });
+      sendSettings(next);
     };
+
+  const updateCustomWordsOnly = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = {
+      ...(roomSettings ?? DEFAULT_SETTINGS),
+      customWordsonly: e.target.checked,
+    };
+    sendSettings(next);
+  };
 
   const cycleLayer = (layer: number, dir: number) =>
     setAvatar((a) => {
@@ -641,13 +783,27 @@ function App() {
 
   const startGame = () => {
     setError("");
-    socket.emit("start_game", {}, (res: StartAck) => {
+    // original id22: the host's custom words ride along with the start
+    socket.emit("start_game", { customWords: customWords.trim() }, (res: StartAck) => {
       if (!res?.ok) setError(res?.error ?? t("Could not start the game"));
     });
   };
 
   // feature10: the drawer clicks one of the offered words (original .word button)
+  // f17 combination: first click picks from the first half, second from the
+  // second half, and the pair joins into "w1 w2" (original ha([i, j]))
   const chooseWord = (word: string) => {
+    if ((roomSettings?.wordMode ?? 0) === 2) {
+      if (!combinationFirst) {
+        setCombinationFirst(word);
+        return;
+      }
+      const first = combinationFirst;
+      setMyWord(`${first} ${word}`);
+      setCombinationFirst(null);
+      socket.emit("word_chosen", { word: first, word2: word });
+      return;
+    }
     setMyWord(word);
     socket.emit("word_chosen", { word });
   };
@@ -928,29 +1084,6 @@ function App() {
   const undoStroke = () => socket.emit("draw_undo", {});
   const clearCanvas = () => socket.emit("canvas_clear", {});
 
-  const settingsChips = useMemo(() => {
-    if (!roomSettings) return null;
-    return (
-      <>
-        <span className="chip">
-          {t("{n} players").replace("{n}", String(roomSettings.maxPlayers))}
-        </span>
-        <span className="chip">
-          {t("{n} rounds").replace("{n}", String(roomSettings.rounds))}
-        </span>
-        <span className="chip">
-          {t("{n}s").replace("{n}", String(roomSettings.drawTime))}
-        </span>
-        <span className="chip">
-          {t("{n} words").replace("{n}", String(roomSettings.wordCount))}
-        </span>
-        <span className="chip">
-          {t("{n} hints").replace("{n}", String(roomSettings.hints))}
-        </span>
-      </>
-    );
-  }, [roomSettings, lang]);
-
   if (!connected) {
     return (
       <div id="home" className="loading">
@@ -1175,16 +1308,26 @@ function App() {
 
   // feature10: game-bar copy — WAITING while the word is being picked, then
   // DRAW THIS (full word) or GUESS THIS (blanks + letter count), like #game-word
+  // f17 hidden mode (original pa()): guessers see WORD HIDDEN + three "?"
+  // slots and no letter count until they guess the word themselves
+  const wordMode = roomSettings?.wordMode ?? 0;
+  const isHiddenMode = wordMode === 1;
   const wordDesc =
     phase === "drawing"
       ? isDrawer
         ? t("DRAW THIS")
-        : t("GUESS THIS")
+        : isHiddenMode && !revealedWord
+          ? t("WORD HIDDEN")
+          : t("GUESS THIS")
       : phase === "word_select"
         ? t("WAITING")
         : ""; // round_end / game_over: the canvas overlay takes over
   const showWordBar = phase === "drawing" && isDrawer;
   const showHints = phase === "drawing" && !isDrawer;
+  const slotCount = isHiddenMode && !revealedWord ? 3 : wordLength;
+  const lengthText = wordLengths
+    ? `${wordLengths[0]} ${wordLengths[1]}`
+    : String(wordLength);
   // feature11: reveal copy and final standings for the round/game overlays
   const reasonText =
     roundEndInfo?.reason === "drawer_left"
@@ -1197,23 +1340,11 @@ function App() {
 
   return (
     <div className={`game${roomId ? " in-room" : ""}`}>
+      {/* original topbar: logo left, settings gear + leave right — no room
+          badge, settings chips or language select (language lives on the
+          home screen and, per-room, in the .room form) */}
       <header className="topbar">
         <img className="topbar-logo" src="/img/logo.gif" alt="skribbl.io" />
-        <span className="room-badge">
-          {t("Room")} {roomId}
-        </span>
-        <span className="chips">{settingsChips}</span>
-        <select
-          className="lang-select"
-          value={lang}
-          onChange={(e) => setLang(e.target.value)}
-        >
-          {LANGUAGES.map(([v, n]) => (
-            <option key={v} value={v}>
-              {n}
-            </option>
-          ))}
-        </select>
         <button
           className="gear"
           title={t("Settings")}
@@ -1240,28 +1371,9 @@ function App() {
                 </div>
               </div>
               <div className="modal-content">
+                {/* room settings live in the lobby .room form; the gear menu
+                    (original #game-settings) only carries local options */}
                 <div className="settings-grid">
-                  {SETTINGS_FIELDS.map((f) => (
-                    <div className="setting" key={f.key}>
-                      <div className="key">
-                        <img src={`/img/${f.icon}.gif`} alt="" />
-                        <span>{t(f.label)}</span>
-                      </div>
-                      <div className="value">
-                        <select
-                          value={(roomSettings ?? DEFAULT_SETTINGS)[f.key]}
-                          onChange={updateRoomSetting(f.key)}
-                          disabled={!isHost || started}
-                        >
-                          {f.options.map((o) => (
-                            <option key={o} value={o}>
-                              {o}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  ))}
                   <div className="setting">
                     <div className="key">
                       <span>{t("Pressure sensitivity")}</span>
@@ -1316,23 +1428,32 @@ function App() {
               style={{ display: showHints ? "" : "none" }}
             >
               <div className="container">
-                {Array.from({ length: wordLength }, (_, i) => {
+                {Array.from({ length: slotCount }, (_, i) => {
                   // feature15: a slot shows the full-word reveal (f13), else
-                  // the timed hint letter, else the blank
+                  // the timed hint letter, else the blank; f17 hidden mode
+                  // shows "?" until the word is revealed to this guesser
                   const letter = revealedWord
                     ? (revealedWord[i] ?? "_")
-                    : (hintMap[i] ?? "_");
+                    : isHiddenMode
+                      ? "?"
+                      : (hintMap[i] ?? "_");
+                  const uncover = letter !== "_" && letter !== "?";
                   return (
                     <div
-                      className={`hint${letter !== "_" ? " uncover" : ""}`}
+                      className={`hint${uncover ? " uncover" : ""}`}
                       key={i}
+                      style={
+                        wordLengths && i === wordLengths[0]
+                          ? { marginLeft: "0.35em" }
+                          : undefined
+                      }
                     >
                       {letter}
                     </div>
                   );
                 })}
-                {wordLength > 0 && !revealedWord && (
-                  <span className="word-length">{wordLength}</span>
+                {slotCount > 0 && !revealedWord && !isHiddenMode && (
+                  <span className="word-length">{lengthText}</span>
                 )}
               </div>
             </div>
@@ -1355,9 +1476,10 @@ function App() {
                   <Avatar data={p.avatar} owner={p.isHost} />
                 </div>
                 <span className="pname">{p.name}</span>
-                {started || p.score > 0 ? (
+                {started || isPublic || p.score > 0 ? (
                   // feature14: during a match the row shows the live score
-                  // (original .player-score), not the lobby ready tag
+                  // (original .player-score), not the lobby ready tag;
+                  // public rooms have no ready step at all (f17)
                   <span className="pscore">{p.score}</span>
                 ) : (
                   <span className={`ready-tag ${p.isReady ? "on" : ""}`}>
@@ -1367,7 +1489,9 @@ function App() {
               </li>
             ))}
           </ul>
-          {!started && (
+          {/* f17: ready-up is a private-room step; the Start! button lives
+              in the .room form on the board (original layout) */}
+          {!started && !isPublic && (
             <div className="lobby-actions">
               <button
                 className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
@@ -1375,15 +1499,6 @@ function App() {
               >
                 {me?.isReady ? t("Ready ✓") : t("Ready up")}
               </button>
-              {isHost && (
-                <button
-                  className="button-play button-start"
-                  onClick={startGame}
-                  disabled={!allReady}
-                >
-                  {t("Start!")}
-                </button>
-              )}
               {!isHost && (
                 <p className="hint">
                   {allReady
@@ -1393,23 +1508,27 @@ function App() {
               )}
             </div>
           )}
-          <div className="invite">
-            <div className="invite-text">{t("Invite your friends!")}</div>
-            <div className="input-container">
-              <input
-                id="invite-input"
-                readOnly
-                value={inviteUrl}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <div className="link-overlay">
-                <span>{t("Hover over me to see the invite link!")}</span>
+          {/* private rooms carry the invite in the .room form; public rooms
+              (no .room form) keep it here so friends can still join */}
+          {isPublic && (
+            <div className="invite">
+              <div className="invite-text">{t("Invite your friends!")}</div>
+              <div className="input-container">
+                <input
+                  id="invite-input"
+                  readOnly
+                  value={inviteUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <div className="link-overlay">
+                  <span>{t("Hover over me to see the invite link!")}</span>
+                </div>
               </div>
+              <button className="copy-invite" onClick={copyInvite}>
+                {copied ? t("Copied!") : t("Copy")}
+              </button>
             </div>
-            <button className="copy-invite" onClick={copyInvite}>
-              {copied ? t("Copied!") : t("Copy")}
-            </button>
-          </div>
+          )}
         </aside>
 
         <section className={`board${started ? " with-canvas" : ""}`}>
@@ -1476,13 +1595,29 @@ function App() {
                     {phase === "word_select" &&
                       (isDrawer ? (
                         <>
-                          <div className="text show">{t("Choose a word")}</div>
+                          <div className="text show">
+                            {wordMode === 2
+                              ? combinationFirst
+                                ? t("Choose the second word")
+                                : t("Choose the first word")
+                              : t("Choose a word")}
+                          </div>
                           <div className="words show">
-                            {wordOptions.map((w) => (
+                            {(wordMode === 2
+                              ? combinationFirst
+                                ? wordOptions.slice(
+                                    Math.ceil(wordOptions.length / 2),
+                                  )
+                                : wordOptions.slice(
+                                    0,
+                                    Math.ceil(wordOptions.length / 2),
+                                  )
+                              : wordOptions
+                            ).map((w, i) => (
                               <button
                                 type="button"
                                 className="word"
-                                key={w}
+                                key={`${i}-${w}`}
                                 onClick={() => chooseWord(w)}
                               >
                                 {w}
@@ -1509,14 +1644,113 @@ function App() {
                 </>
               )}
             </>
-          ) : (
+          ) : isPublic ? (
+            // f17 public lobby: no host, no form — the match starts itself
+            // once enough players are in (server auto-start)
             <div className="board-placeholder">
               <p className="board-title">{t("Lobby")}</p>
               <p className="hint">
-                {isHost
-                  ? t("You are the host — ready up and press Start!")
-                  : t("The game begins once everyone is ready")}
+                {players.length >= 2
+                  ? t("Game starting in a few seconds...")
+                  : t("Waiting for players...")}
               </p>
+            </div>
+          ) : (
+            // f17 private lobby .room form (original #game-canvas .room):
+            // settings + custom words + Start! + invite, owner-editable
+            <div className="room show">
+              <div className="group-settings game-room-group">
+                <div className="items">
+                  {SETTINGS_FIELDS.map((f) => (
+                    <div className="item" key={f.key}>
+                      <div className="key">
+                        <img src={`/img/${f.icon}.gif`} alt="" />
+                        <span>{t(f.label)}</span>
+                      </div>
+                      <div className="value">
+                        <select
+                          id={f.id}
+                          value={
+                            (roomSettings ?? DEFAULT_SETTINGS)[f.key] as number
+                          }
+                          onChange={updateRoomSetting(f.key)}
+                          disabled={!isHost}
+                        >
+                          {f.options.map((o, i) => (
+                            <option key={o} value={o}>
+                              {f.optionLabels
+                                ? f.key === "lang"
+                                  ? f.optionLabels[i]
+                                  : t(f.optionLabels[i])
+                                : o}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="group-customwords game-room-group customwords">
+                <div className="game-room-name">
+                  <span>{t("Custom words")}</span>
+                  <div className="game-room-checkbox">
+                    <label htmlFor="item-settings-customwordsonly">
+                      {t("Use custom words only")}
+                    </label>
+                    <input
+                      id="item-settings-customwordsonly"
+                      type="checkbox"
+                      checked={
+                        (roomSettings ?? DEFAULT_SETTINGS).customWordsonly
+                      }
+                      onChange={updateCustomWordsOnly}
+                      disabled={!isHost}
+                    />
+                  </div>
+                </div>
+                <textarea
+                  id="item-settings-customwords"
+                  maxLength={20000}
+                  spellCheck={false}
+                  placeholder={t(
+                    "Minimum of 10 words. 1-32 characters per word! 20000 characters maximum. Separated by a , (comma)",
+                  )}
+                  value={customWords}
+                  onChange={(e) => setCustomWords(e.target.value)}
+                  disabled={!isHost}
+                />
+              </div>
+              <button
+                id="button-start-game"
+                type="button"
+                className="button-play button-start"
+                onClick={startGame}
+                disabled={!isHost || !allReady}
+              >
+                {t("Start!")}
+              </button>
+              <div id="game-invite" className="invite">
+                <div className="input-container">
+                  <input
+                    id="invite-input"
+                    readOnly
+                    value={inviteUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <div className="link-overlay">
+                    <span>{t("Hover over me to see the invite link!")}</span>
+                  </div>
+                </div>
+                <button
+                  id="copy-invite"
+                  type="button"
+                  className="copy-invite"
+                  onClick={copyInvite}
+                >
+                  {copied ? t("Copied!") : t("Copy")}
+                </button>
+              </div>
             </div>
           )}
         </section>

@@ -632,38 +632,6 @@ select:disabled {
   filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.25));
 }
 
-.room-badge {
-  background: #53e237;
-  color: #123;
-  font-weight: 900;
-  padding: 5px 12px;
-  border-radius: var(--BORDER_RADIUS);
-  letter-spacing: 1px;
-}
-
-.chips {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  flex: 1;
-}
-
-.chip {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  padding: 4px 10px;
-  border-radius: var(--BORDER_RADIUS);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.lang-select {
-  width: auto;
-  height: 28px;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
 .gear {
   background: transparent;
   width: 40px;
@@ -864,6 +832,134 @@ select:disabled {
 
 .board-placeholder .hint {
   color: #666;
+}
+
+/* ---------- f17: private-lobby .room form (original #game-canvas .room) ---------- */
+
+.board .room {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  padding: var(--BORDER_GAP);
+  display: flex;
+  flex-direction: column;
+  background: rgba(3, 8, 29, 0.8);
+  color: var(--COLOR_PANEL_TEXT);
+  text-align: left;
+  overflow-y: auto;
+}
+
+.board .room .group-settings {
+  flex: 0 0 auto;
+}
+
+.board .room .items {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.board .room .item {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+.board .room .item .key {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+}
+
+.board .room .item .key img {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.3));
+}
+
+.board .room .item .key span {
+  margin-left: 0.5em;
+  flex: 0 0 auto;
+}
+
+.board .room .item .value {
+  flex: 0 0 45%;
+}
+
+.board .room input,
+.board .room select {
+  height: 100%;
+  min-height: 32px;
+  font-size: 1em;
+}
+
+.board .room input[type="checkbox"] {
+  width: 1.15em;
+  height: 1.15em;
+  min-height: 0;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.board .room .group-customwords {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--BORDER_GAP);
+}
+
+.board .room .game-room-name {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: bolder;
+  font-size: 1.2em;
+}
+
+.board .room .game-room-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--BORDER_GAP);
+  font-size: 0.8em;
+  font-weight: 400;
+}
+
+.board .room textarea {
+  flex: 1 1 auto;
+  min-height: 96px;
+  font-size: 1.1em;
+  width: 100%;
+  resize: none;
+  border-radius: var(--BORDER_RADIUS);
+  margin-top: calc(var(--BORDER_GAP) / 2);
+}
+
+.board .room #button-start-game {
+  flex: 0 0 auto;
+  margin-top: var(--BORDER_GAP);
+  font-size: 1.8em;
+  height: 54px;
+}
+
+.board .room #game-invite {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: stretch;
+  margin-top: var(--BORDER_GAP);
+}
+
+.board .room #game-invite .input-container {
+  flex: 1 1 auto;
+}
+
+.board .room #game-invite .copy-invite {
+  flex: 0 0 15%;
+  height: auto;
 }
 
 .chat-panel {
@@ -1435,6 +1531,48 @@ select:disabled {
   .home-bottom .footer .section-container {
     flex-direction: column;
     align-items: center;
+  }
+
+  /* f17: the stacked layout pages vertically, so the .room form sizes to
+     its content instead of the (indefinite) board height */
+  .board:not(.with-canvas) {
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .board .room {
+    height: auto;
+  }
+
+  .board .room .item .value {
+    flex-basis: 52%;
+  }
+
+  .board .room textarea {
+    min-height: 120px;
+  }
+}
+
+@media (max-width: 560px) {
+  /* f17: narrow phones — room rows stack label over control */
+  .board .room .item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .board .room .item .value {
+    flex: none;
+    width: 100%;
+  }
+
+  .board .room .game-room-name {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .board .room #game-invite .copy-invite {
+    flex-basis: 24%;
   }
 }
 

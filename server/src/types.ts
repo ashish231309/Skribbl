@@ -5,6 +5,9 @@ export interface RoomSettings {
   drawTime: number; // seconds,15..240
   wordCount: number; // options shown to the drawer,1..5
   hints: number; // letter reveals,0..5
+  lang: number; // word language, index into the original's28-language list
+  wordMode: number; //0 normal,1 hidden,2 combination (original #item-settings-mode)
+  customWordsonly: boolean; // draw only from the host's custom word list
 }
 
 export type Phase =

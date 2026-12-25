@@ -15,12 +15,33 @@ interface CreateRoomPayload {
   settings?: Partial<RoomSettings>;
   avatar?: number[];
   isPublic?: boolean;
+  lang?: unknown; // home-screen word language (original login payload)
 }
 
 interface JoinRoomPayload {
   roomId: string;
   playerName: string;
   avatar?: number[];
+  lang?: unknown; // join_public: word language picked on the home screen
+}
+
+// everything a client needs to reconstruct a match it joins mid-game
+// (original join payload carries state + drawCommands — the stroke history
+// and round state that keep late joiners in sync)
+interface JoinGameState {
+  phase: Game["phase"];
+  round: number;
+  totalRounds: number;
+  drawerId: string;
+  wordLength: number;
+  wordLengths?: [number, number] | null; // combination mode slot layout
+  word: string; // drawer / reveal only — guessers stay blind
+  timeLeft: number;
+  reason?: string; // round_end: why the round ended
+  revealed: { index: number; letter: string }[]; // hint pairs shown so far
+  strokes: Stroke[];
+  guessedIds: string[];
+  winners?: { id: string; name: string; score: number }[]; // game_over
 }
 
 interface JoinAck {
@@ -29,6 +50,8 @@ interface JoinAck {
   players?: ReturnType<Player["toPublic"]>[];
   settings?: RoomSettings;
   selfId?: string;
+  isPublic?: boolean;
+  game?: JoinGameState | null;
   error?: string;
 }
 
@@ -61,6 +84,11 @@ interface ChatPayload {
 
 interface WordChosenPayload {
   word?: unknown;
+  word2?: unknown; // combination mode: the second picked word
+}
+
+interface StartPayload {
+  customWords?: unknown; // host's comma-separated custom word list (id22)
 }
 
 export class MessageHandler {
@@ -88,7 +116,7 @@ export class MessageHandler {
     socket.on("player_ready", (payload: ReadyPayload) =>
       this.handlePlayerReady(socket, payload),
     );
-    socket.on("start_game", (payload: unknown, ack) =>
+    socket.on("start_game", (payload: StartPayload, ack) =>
       this.handleStartGame(socket, payload, ack),
     );
     socket.on("word_chosen", (payload: WordChosenPayload) =>
@@ -123,6 +151,16 @@ export class MessageHandler {
       ack?.({ ok: false, error });
       return;
     }
+    // home-screen language: seeds the room's word bank (settings.lang wins
+    // only when no top-level lang is sent, matching the original login)
+    if (payload?.lang !== undefined) {
+      const langNum = Number(payload.lang);
+      if (!Number.isInteger(langNum) || langNum < 0 || langNum > 27) {
+        ack?.({ ok: false, error: "lang must be a whole number between 0 and 27" });
+        return;
+      }
+      settings.lang = langNum;
+    }
     this.leaveCurrentRoom(socket);
     let id = generateRoomCode();
     while (this.rooms.has(id)) id = generateRoomCode();
@@ -132,13 +170,7 @@ export class MessageHandler {
     this.membership.set(socket.id, id);
     socket.join(id);
     void player;
-    ack?.({
-      ok: true,
-      roomId: id,
-      players: this.playerList(room),
-      settings: room.settings,
-      selfId: socket.id,
-    });
+    ack?.(this.ackFor(room, socket.id));
   }
 
   private handleJoinRoom(
@@ -163,13 +195,7 @@ export class MessageHandler {
     }
     const existing = room.getPlayer(socket.id);
     if (existing) {
-      ack?.({
-        ok: true,
-        roomId: id,
-        players: this.playerList(room),
-        settings: room.settings,
-        selfId: socket.id,
-      });
+      ack?.(this.ackFor(room, socket.id));
       return;
     }
     this.leaveCurrentRoom(socket);
@@ -177,19 +203,15 @@ export class MessageHandler {
     this.membership.set(socket.id, id);
     socket.join(id);
     socket.to(id).emit("player_joined", {
-      player: player.toPublic(),
+      player: this.view(room, player),
       players: this.playerList(room),
     });
-    ack?.({
-      ok: true,
-      roomId: id,
-      players: this.playerList(room),
-      settings: room.settings,
-      selfId: socket.id,
-    });
+    ack?.(this.ackFor(room, socket.id));
   }
 
-  // Play!: join a random open public room, or create one (PDF "public room" feature)
+  // Play!: join a random open public room, or create one (PDF "public room" feature).
+  // Public rooms follow the original matchmaking: no host exposure, default
+  // locked settings (lang picked on the home screen), auto-start at2 players.
   private handleJoinPublic(
     socket: Socket,
     payload: JoinRoomPayload,
@@ -200,6 +222,9 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Enter a name" });
       return;
     }
+    const langNum = Number(payload?.lang);
+    const lang =
+      Number.isInteger(langNum) && langNum >= 0 && langNum <= 27 ? langNum : 0;
     this.leaveCurrentRoom(socket);
     const open = [...this.rooms.values()].filter(
       (r) => r.isPublic && !r.isFull,
@@ -210,7 +235,7 @@ export class MessageHandler {
     if (!room) {
       let id = generateRoomCode();
       while (this.rooms.has(id)) id = generateRoomCode();
-      room = new Room(id, DEFAULT_SETTINGS, true);
+      room = new Room(id, { ...DEFAULT_SETTINGS, lang }, true);
       this.rooms.set(id, room);
       created = true;
     }
@@ -219,20 +244,17 @@ export class MessageHandler {
     socket.join(room.id);
     if (!created) {
       socket.to(room.id).emit("player_joined", {
-        player: player.toPublic(),
+        player: this.view(room, player),
         players: this.playerList(room),
       });
     }
-    ack?.({
-      ok: true,
-      roomId: room.id,
-      players: this.playerList(room),
-      settings: room.settings,
-      selfId: socket.id,
-    });
+    ack?.(this.ackFor(room, socket.id));
+    // two players in the room -> the match starts itself (original public play)
+    this.maybeAutoStart(room);
   }
 
-  // host edits room settings from the in-game gear modal, lobby only
+  // host edits room settings from the private-lobby .room form, lobby only;
+  // public rooms keep the original's locked default settings
   private handleUpdateSettings(
     socket: Socket,
     payload: unknown,
@@ -242,6 +264,10 @@ export class MessageHandler {
     const room = roomId ? this.rooms.get(roomId) : undefined;
     if (!room) {
       ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    if (room.isPublic) {
+      ack?.({ ok: false, error: "Settings cannot be changed in public rooms" });
       return;
     }
     const player = room.getPlayer(socket.id);
@@ -290,6 +316,10 @@ export class MessageHandler {
     const leavingName = room.getPlayer(socket.id)?.name ?? "";
     room.removePlayer(socket.id);
     if (room.players.size ===0) {
+      if (room.autoStartTimer) {
+        clearTimeout(room.autoStartTimer);
+        room.autoStartTimer = null;
+      }
       this.rooms.delete(roomId);
       return;
     }
@@ -312,15 +342,16 @@ export class MessageHandler {
   }
 
   private playerList(room: Room): ReturnType<Player["toPublic"]>[] {
-    return [...room.players.values()].map((p) => p.toPublic());
+    return [...room.players.values()].map((p) => this.view(room, p));
   }
 
-  // lobby: a player toggles their ready flag; everyone gets the fresh list
+  // lobby: a player toggles their ready flag; everyone gets the fresh list.
+  // Public rooms have no ready step — the original starts them automatically.
   private handlePlayerReady(socket: Socket, payload?: ReadyPayload): void {
     const roomId = this.membership.get(socket.id);
     if (!roomId) return;
     const room = this.rooms.get(roomId);
-    if (!room) return;
+    if (!room || room.isPublic) return;
     const player = room.getPlayer(socket.id);
     if (!player) return;
     player.isReady = Boolean(payload?.ready);
@@ -334,13 +365,18 @@ export class MessageHandler {
   // lobby: the host starts the match once every player is ready
   private handleStartGame(
     socket: Socket,
-    _payload: unknown,
+    payload: StartPayload,
     ack?: (res: StartAck) => void,
   ): void {
     const roomId = this.membership.get(socket.id);
     const room = roomId ? this.rooms.get(roomId) : undefined;
     if (!room) {
       ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    // original: public matches have no start button — they run themselves
+    if (room.isPublic) {
+      ack?.({ ok: false, error: "Public rooms start automatically" });
       return;
     }
     const player = room.getPlayer(socket.id);
@@ -361,11 +397,141 @@ export class MessageHandler {
       });
       return;
     }
+    // custom words (original id22): comma-separated, min10 words of1-32 chars
+    const raw = String(payload?.customWords ?? "").trim();
+    if (raw) {
+      if (raw.length > 20000) {
+        ack?.({ ok: false, error: "Custom words are limited to20000 characters" });
+        return;
+      }
+      const words = [
+        ...new Set(
+          raw
+            .split(/[,\n]+/)
+            .map((w) => w.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (words.length < 10) {
+        ack?.({
+          ok: false,
+          error:
+            "Custom words need at least10 words (1-32 characters, comma-separated)",
+        });
+        return;
+      }
+      if (words.some((w) => w.length > 32)) {
+        ack?.({ ok: false, error: "Each custom word must be1-32 characters" });
+        return;
+      }
+      room.customWords = words.map((w) => ({ word: w, category: "custom" }));
+    } else {
+      room.customWords = [];
+    }
+    this.startGameInternal(room);
+    ack?.({ ok: true });
+  }
+
+  // start a fresh match in the room (host path after gates, auto-start path)
+  private startGameInternal(room: Room): void {
+    if (room.autoStartTimer) {
+      clearTimeout(room.autoStartTimer);
+      room.autoStartTimer = null;
+    }
     for (const p of room.players.values()) p.score = 0; // fresh match
     const game = room.startGame();
     this.io.to(room.id).emit("start_game", { players: this.playerList(room) });
     this.beginWordSelect(room, game);
-    ack?.({ ok: true });
+  }
+
+  // public rooms: once at least two players are present (and no match is
+  // running) the game starts itself after a short grace period — the original
+  // public flow has no host, ready or start step
+  private maybeAutoStart(room: Room): void {
+    if (!room.isPublic || room.autoStartTimer) return;
+    if (room.players.size < 2) return;
+    if (room.game && room.game.phase !== "game_over") return;
+    room.autoStartTimer = setTimeout(() => {
+      room.autoStartTimer = null;
+      if (this.rooms.get(room.id) !== room) return;
+      if (room.players.size < 2) return;
+      if (room.game && room.game.phase !== "game_over") return;
+      this.startGameInternal(room);
+    }, 2000);
+  }
+
+  // the join ack shared by create/join/join_public: room identity plus the
+  // full mid-game state a late joiner needs (original join payload parity)
+  private ackFor(room: Room, socketId: string): JoinAck {
+    return {
+      ok: true,
+      roomId: room.id,
+      players: this.playerList(room),
+      settings: room.settings,
+      selfId: socketId,
+      isPublic: room.isPublic,
+      game: this.gameStateFor(room, socketId),
+    };
+  }
+
+  // player view as sent in broadcasts — public rooms expose no host and no
+  // ready flags (the original public match has neither concept)
+  private view(room: Room, player: Player): ReturnType<Player["toPublic"]> {
+    const pub = player.toPublic();
+    if (room.isPublic) {
+      pub.isHost = false;
+      pub.isReady = false;
+    }
+    return pub;
+  }
+
+  // reconstruct a running match for a joining socket: phase, timer, revealed
+  // hints, stroke history (original state + drawCommands), guessers, winners
+  private gameStateFor(room: Room, socketId: string): JoinGameState | null {
+    const game = room.game;
+    if (!game || game.phase === "lobby") return null;
+    const iAmDrawer = game.drawerId === socketId;
+    const reveal = game.phase === "round_end" || game.phase === "game_over";
+    // hint pairs for guessers from the letters revealed so far (Ma payload)
+    const revealed: { index: number; letter: string }[] = [];
+    if (game.word && !iAmDrawer) {
+      for (const ch of game.revealedLetters) {
+        for (let i = 0; i < game.word.length; i++) {
+          if (game.word[i].toLowerCase() === ch) {
+            revealed.push({ index: i, letter: game.word[i] });
+          }
+        }
+      }
+    }
+    let winners: JoinGameState["winners"];
+    if (game.phase === "game_over") {
+      const standings = [...this.playerList(room)].sort(
+        (a, b) => b.score - a.score,
+      );
+      const top = standings[0]?.score ?? 0;
+      winners = standings.filter((p) => p.score === top);
+    }
+    return {
+      phase: game.phase,
+      round: game.round,
+      totalRounds: room.settings.rounds,
+      drawerId: game.drawerId,
+      wordLength: game.word ? game.word.length : 0,
+      wordLengths: game.wordLengths ?? null,
+      // the word itself only for the drawer or during the reveal
+      word: iAmDrawer || reveal ? game.word : "",
+      timeLeft:
+        game.phase === "drawing"
+          ? game.getTimeLeft()
+          : game.phase === "word_select"
+            ? room.settings.drawTime
+            : 0,
+      reason: game.lastReason,
+      revealed,
+      strokes: game.strokes,
+      guessedIds: [...game.guessedPlayers],
+      winners,
+    };
   }
 
   // feature10: each round — the given drawer (host first) picks a word; every
@@ -379,7 +545,18 @@ export class MessageHandler {
     if (!drawer) return;
     game.reset();
     this.io.to(room.id).emit("canvas_clear");
-    const wordOptions = pickWordOptions(room.settings.wordCount);
+    // combination mode offers two halves (2× wordCount words the drawer pairs
+    // up); words come from the room's language bank, mixed with custom words
+    const count =
+      room.settings.wordMode === 2
+        ? room.settings.wordCount * 2
+        : room.settings.wordCount;
+    const wordOptions = pickWordOptions(
+      count,
+      room.settings.lang,
+      room.customWords,
+      room.settings.customWordsonly,
+    );
     game.startWordSelect(drawer.id, wordOptions);
     const base = {
       drawerId: drawer.id,
@@ -399,6 +576,8 @@ export class MessageHandler {
 
   // feature10: the drawer picks one of the offered words -> drawing phase.
   // The broadcast carries only the length; guessers never receive the word.
+  // Combination mode (original ha([i,j])) takes two picks — one from each
+  // half of the options — joined into "w1 w2".
   private handleWordChosen(socket: Socket, payload: WordChosenPayload): void {
     const roomId = this.membership.get(socket.id);
     const room = roomId ? this.rooms.get(roomId) : undefined;
@@ -407,10 +586,24 @@ export class MessageHandler {
     if (game.phase !== "word_select" || game.drawerId !== socket.id) return;
     const word = String(payload?.word ?? "").trim();
     if (!game.wordOptions.includes(word)) return;
-    game.chooseWord(word);
+    let finalWord = word;
+    let wordLengths: [number, number] | null = null;
+    if (room.settings.wordMode === 2) {
+      const half = game.wordOptions.length / 2;
+      const firstIndex = game.wordOptions.indexOf(word);
+      const word2 = String(payload?.word2 ?? "").trim();
+      const secondIndex = game.wordOptions.indexOf(word2);
+      if (firstIndex < 0 || firstIndex >= half) return;
+      if (secondIndex < half) return; // second pick must come from the 2nd half
+      finalWord = `${word} ${word2}`;
+      wordLengths = [word.length, word2.length];
+    }
+    game.chooseWord(finalWord);
+    game.wordLengths = wordLengths;
     this.io.to(room.id).emit("word_chosen", {
       drawerId: socket.id,
-      wordLength: word.length,
+      wordLength: finalWord.length,
+      ...(wordLengths ? { wordLengths } : {}),
     });
     // feature11: the draw timer runs from the moment the word is picked
     game.startDrawTimer(room.settings.drawTime, () =>
@@ -419,8 +612,9 @@ export class MessageHandler {
     // feature15: timed hint reveals — settings.hints letters spread across
     // the round (reveal k at drawTime × k/(N+1), so never at 0% or 100%),
     // each revealing one random not-yet-revealed letter at every position
-    // it occurs (original Ma=13 payload = hint pairs)
-    const hintCount = room.settings.hints;
+    // it occurs (original Ma=13 payload = hint pairs). Hidden mode (the
+    // original pa() path) reveals no hints at all.
+    const hintCount = room.settings.wordMode === 1 ? 0 : room.settings.hints;
     for (let k = 1; k <= hintCount; k++) {
       const delay = Math.round(
         (room.settings.drawTime * 1000 * k) / (hintCount + 1),
@@ -470,6 +664,7 @@ export class MessageHandler {
     if (this.rooms.get(room.id) !== room || room.game !== game) return;
     if (game.phase !== "drawing") return;
     game.endRound();
+    game.lastReason = reason; // join state carries it to late joiners
     const lastRound = game.round >= room.settings.rounds;
     const scores = this.playerList(room).map((p) => ({
       playerId: p.id,
@@ -502,6 +697,8 @@ export class MessageHandler {
       this.io.to(room.id).emit("game_over", {
         winners: standings.filter((p) => p.score === top),
       });
+      // public matches chain straight into the next game (no host, no button)
+      this.maybeAutoStart(room);
       return;
     }
     game.round += 1;
@@ -543,6 +740,9 @@ export class MessageHandler {
       tool: rawTool === "eraser" || rawTool === "fill" ? rawTool : "brush",
     };
     this.liveStrokes.set(socket.id, stroke);
+    // stroke history for join-time replay (original e.data.drawCommands) —
+    // moves mutate the same object, so history tracks the live stroke
+    this.rooms.get(roomId)?.game?.strokes.push(stroke);
     this.io.to(roomId).emit("draw_data", {
       playerId: socket.id,
       event: "start",
@@ -584,12 +784,16 @@ export class MessageHandler {
     const roomId = this.drawRoom(socket);
     if (!roomId) return;
     this.liveStrokes.delete(socket.id);
+    const game = this.rooms.get(roomId)?.game;
+    if (game) game.strokes.length = 0;
     this.io.to(roomId).emit("canvas_clear", { playerId: socket.id });
   }
 
   private handleDrawUndo(socket: Socket): void {
     const roomId = this.drawRoom(socket);
     if (!roomId) return;
+    const game = this.rooms.get(roomId)?.game;
+    if (game && game.strokes.length > 0) game.strokes.pop();
     this.io.to(roomId).emit("draw_undo", { playerId: socket.id });
   }
 

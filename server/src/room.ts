@@ -3,6 +3,7 @@ import { Game } from "./game";
 import { Player } from "./player";
 import { DEFAULT_SETTINGS } from "./settings";
 import { RoomSettings } from "./types";
+import { WordEntry } from "./words";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // excludes0/O/1/I
 
@@ -21,6 +22,10 @@ export class Room {
   readonly players = new Map<string, Player>();
   game: Game | null = null;
   readonly isPublic: boolean; // public rooms are joinable via join_public (Play!)
+  // host-supplied custom words, validated when the game starts (id22 payload)
+  customWords: WordEntry[] = [];
+  // public rooms auto-start ~2s after enough players are present
+  autoStartTimer: NodeJS.Timeout | null = null;
 
   constructor(
     id: string,

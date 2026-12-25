@@ -10,6 +10,11 @@ export class Game {
   strokes: Stroke[] = [];
   guessedPlayers = new Set<string>();
   roundEndAt = 0; // feature11: epoch ms when the draw timer expires
+  // combination mode: per-word lengths for the guesser slot layout ("4 5")
+  wordLengths: [number, number] | null = null;
+  // why the current reveal is showing (time / all_guessed / drawer_left) —
+  // carried in join state so late joiners render the same round-end overlay
+  lastReason: string | undefined;
   private timer: NodeJS.Timeout | null = null;
   // feature15: scheduled hint reveals + the letters already shown this round
   hintTimers: NodeJS.Timeout[] = [];
@@ -23,6 +28,8 @@ export class Game {
     this.drawerId = drawerId;
     this.wordOptions = wordOptions;
     this.word = "";
+    this.wordLengths = null;
+    this.lastReason = undefined;
     this.round = Math.max(1, this.round);
   }
 
@@ -58,6 +65,8 @@ export class Game {
   reset(): void {
     this.word = "";
     this.wordOptions = [];
+    this.wordLengths = null;
+    this.lastReason = undefined;
     this.strokes = [];
     this.guessedPlayers.clear();
     this.stopTimer();

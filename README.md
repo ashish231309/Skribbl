@@ -69,7 +69,7 @@ defines it (build `npm install && npm run build`, start `npm start`); Render pro
 On the free tier the service sleeps after ~15 min idle, and Socket.IO clients reconnect
 automatically.
 
-**Live URL:** `https://YOUR-SERVICE.onrender.com`
+**Live URL:** `https://skribbl-enp0.onrender.com`
 
 A single service is the point: Vercel and Netlify are serverless and cannot keep a
 WebSocket server running, so a game like this would need a separate backend anyway —
