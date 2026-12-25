@@ -1224,7 +1224,9 @@ export class MessageHandler {
       !game.guessedPlayers.has(socket.id) &&
       text.toLowerCase() === game.word.trim().toLowerCase();
     if (!correct || !game) {
-      // original close-guess packet (broadcast "$ is close!" to the room)
+      // original close guess: the room only sees "X is close!" -- the
+      // guessed text itself is never broadcast (exactly like a correct
+      // guess, whose word also never appears in chat)
       if (
         game &&
         game.phase === "drawing" &&
@@ -1236,6 +1238,7 @@ export class MessageHandler {
           playerId: socket.id,
           playerName: player.name,
         });
+        return;
       }
       this.io.to(roomId).emit("chat_message", {
         playerId: socket.id,
