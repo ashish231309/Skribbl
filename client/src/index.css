@@ -3092,7 +3092,10 @@ select:disabled {
     min-height: 0;
   }
   .game-room-code {
-    padding: 2px 8px 3px;
+    padding: 1px 8px 2px;
+  }
+  .game-room-code-label {
+    font-size: 0.6em;
   }
   .modal-player-backdrop {
     font-size: 1.7vh;
@@ -3142,20 +3145,22 @@ select:disabled {
   color: #07300a;
   border-radius: var(--BORDER_RADIUS);
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
-  padding: 2px 10px 4px;
+  /* compact: the chip must fit inside the 48px game bar (the round
+     text is 1.4em, so the chip's em sizes are relative to that) */
+  padding: 1px 9px 2px;
   cursor: pointer;
-  line-height: 1.15;
+  line-height: 1.08;
   user-select: none;
 }
 .game-room-code-label {
-  font-size: 0.62em;
+  font-size: 0.52em;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   white-space: nowrap;
 }
 .game-room-code-value {
-  font-size: 1em;
+  font-size: 0.85em;
   font-weight: 800;
   letter-spacing: 0.14em;
   white-space: nowrap;
