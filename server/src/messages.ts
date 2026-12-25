@@ -678,6 +678,21 @@ export class MessageHandler {
     if (this.rooms.get(room.id) !== room || room.game !== game) return;
     if (game.phase !== "drawing") return;
     game.endRound();
+    // original scoring tail: drawer-left voids the turn's guesser points;
+    // otherwise the drawer is paid 25% of them now (nobody guessed → 0)
+    if (reason === "drawer_left") {
+      for (const [pid, pts] of game.roundPoints) {
+        const p = room.getPlayer(pid);
+        if (p) p.score -= pts;
+      }
+    } else if (game.roundPoints.size > 0) {
+      const drawer = room.getPlayer(game.drawerId);
+      if (drawer) {
+        const total = [...game.roundPoints.values()].reduce((a, b) => a + b, 0);
+        drawer.score += Math.round(total * 0.25);
+      }
+    }
+    game.roundPoints.clear();
     game.lastReason = reason; // join state carries it to late joiners
     const lastRound = game.round >= room.settings.rounds;
     const scores = this.playerList(room).map((p) => ({
@@ -901,22 +916,23 @@ export class MessageHandler {
       });
       return;
     }
-    // feature14: scoring (PDF: points for correct guesses, most points
-    // wins) — faster guesses worth more: points = max(25, 100 × timeLeft /
-    // drawTime), first guesser of the round +50, and the drawer earns 25%
-    // of every correct guess (nobody guesses → nobody scores)
+    // scoring — the original's exact formula is server-side only (not in
+    // the client bundle), but its rules are documented: guessers earn by
+    // speed (time left) AND by order (first guesser most, last least);
+    // the drawer gains when at least one player guesses; if nobody
+    // guesses or the drawer leaves, nobody scores for the turn.
+    // Clone formula: max(25, round(100 × timeLeft/drawTime) + 50 − 25×order)
+    // where order = correct guesses before this one. The drawer bonus
+    // (25% of the round's guesser points) is paid at round end.
     const timeLeft = game.getTimeLeft();
     const ratio =
       room.settings.drawTime > 0
         ? Math.max(0, timeLeft) / room.settings.drawTime
         : 0;
-    const firstGuess = game.guessedPlayers.size === 0;
-    const points =
-      (firstGuess ? 50 : 0) + Math.max(25, Math.round(100 * ratio));
+    const order = game.guessedPlayers.size;
+    const points = Math.max(25, Math.round(100 * ratio) + 50 - 25 * order);
     player.score += points;
-    const drawer =
-      game.drawerId !== socket.id ? room.getPlayer(game.drawerId) : undefined;
-    if (drawer) drawer.score += Math.round(points * 0.25);
+    game.roundPoints.set(socket.id, points);
     game.guessedPlayers.add(socket.id);
     const base = {
       correct: true as const,

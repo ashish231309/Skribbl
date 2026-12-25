@@ -130,13 +130,15 @@ function Avatar({
   data,
   owner,
   drawing,
+  className,
 }: {
   data: Avatar;
   owner?: boolean;
   drawing?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="avatar">
+    <div className={`avatar${className ? ` ${className}` : ""}`}>
       <div className="color" style={{ backgroundPosition: cellPos(data[0]) }} />
       <div className="eyes" style={{ backgroundPosition: cellPos(data[1]) }} />
       <div className="mouth" style={{ backgroundPosition: cellPos(data[2]) }} />
@@ -1871,15 +1873,54 @@ function App() {
                       </div>
                     )}
                     {phase === "game_over" && (
-                      <div className="result show">
+                      <div className="result show has-actions">
                         <div className="message">
                           <span>{t("Winner:")}&nbsp;</span>
                           <b className="winner-name">{winnerNames}</b>
                         </div>
+                        <div className="podests">
+                          {standings[1] && (
+                            <div className="podest podest-2">
+                              <div className="avatar-container">
+                                <Avatar data={standings[1].avatar} />
+                              </div>
+                              <div className="border">
+                                <span className="rank-place">2</span>
+                              </div>
+                            </div>
+                          )}
+                          {standings[0] && (
+                            <div className="podest podest-1">
+                              <div className="avatar-container">
+                                <div className="trophy" />
+                                <Avatar
+                                  data={standings[0].avatar}
+                                  className="winner"
+                                />
+                              </div>
+                              <div className="border">
+                                <span className="rank-place">1</span>
+                              </div>
+                            </div>
+                          )}
+                          {standings[2] && (
+                            <div className="podest podest-3">
+                              <div className="avatar-container">
+                                <Avatar data={standings[2].avatar} />
+                              </div>
+                              <div className="border">
+                                <span className="rank-place">3</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                         <div className="ranks">
                           {standings.map((p, i) => (
                             <div className="rank" key={p.id}>
-                              #{i + 1} {p.name} — {p.score}
+                              <span className="rank-place">#{i + 1}</span>
+                              <Avatar data={p.avatar} />
+                              <span className="rank-name">{p.name}</span>
+                              <span className="rank-score">{p.score}</span>
                             </div>
                           ))}
                         </div>

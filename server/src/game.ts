@@ -9,6 +9,10 @@ export class Game {
   wordOptions: string[] = [];
   strokes: Stroke[] = [];
   guessedPlayers = new Set<string>();
+  // guesser points awarded this round, by player — the drawer bonus is
+  // paid from this at round end; voided entirely if the drawer leaves
+  // (original scoring rules)
+  roundPoints = new Map<string, number>();
   votes = new Map<string, boolean>(); // drawing ratings this round
   roundEndAt = 0; // feature11: epoch ms when the draw timer expires
   // combination mode: per-word lengths for the guesser slot layout ("4 5")
@@ -71,6 +75,7 @@ export class Game {
     this.lastReason = undefined;
     this.strokes = [];
     this.guessedPlayers.clear();
+    this.roundPoints.clear();
     this.votes.clear();
     this.stopTimer();
     this.clearHints();
