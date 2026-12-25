@@ -397,7 +397,8 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Game already in progress" });
       return;
     }
-    const waiting = this.playerList(room).filter((p) => !p.isReady);
+    // the host never ready-ups (original: only guests gate the start)
+    const waiting = this.playerList(room).filter((p) => !p.isHost && !p.isReady);
     if (waiting.length > 0) {
       ack?.({
         ok: false,

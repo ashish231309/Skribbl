@@ -895,7 +895,7 @@ function App() {
 
   const me = players.find((p) => p.id === selfId);
   const isHost = me?.isHost ?? false;
-  const allReady = players.length > 0 && players.every((p) => p.isReady);
+  const allReady = players.filter((p) => !p.isHost).every((p) => p.isReady);
   // feature10: only the current drawer may draw, and only after picking a word
   const isDrawer = selfId !== null && selfId === drawerId;
   const showToolbar = started && phase === "drawing" && isDrawer;
@@ -1718,7 +1718,7 @@ function App() {
         </div>
       )}
 
-      <div className={`shell${started ? " fit" : ""}`}>
+      <div className={`shell${roomId ? " fit" : ""}`}>
         <aside className="panel players-panel">
           <ul className="players">
             {players.map((p) => (
@@ -1726,7 +1726,12 @@ function App() {
                 key={p.id}
                 className={`${p.id === selfId ? "me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
               >
-                <span className="prank">#{rankedIds.indexOf(p.id) + 1}</span>
+                <span className="prank">
+                  #{rankedIds.indexOf(p.id) + 1}
+                  {p.isHost && (
+                    <img className="owner-icon" src="/img/crown.gif" alt="" />
+                  )}
+                </span>
                 <div className="pinfo">
                   <span className="pname">
                     {p.name}
@@ -1746,7 +1751,7 @@ function App() {
             ))}
           </ul>
           {/* ready-up (private rooms) */}
-          {!started && !isPublic && (
+          {!started && !isPublic && !isHost && (
             <div className="lobby-actions">
               <button
                 className={`button-ready ${me?.isReady ? "is-ready" : ""}`}
@@ -1766,23 +1771,24 @@ function App() {
         </aside>
 
         <section className={`board${started ? " with-canvas" : ""}`}>
+          <canvas
+            ref={canvasRef}
+            className="game-canvas"
+            width={800}
+            height={600}
+            style={{
+              cursor:
+                tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
+              pointerEvents: started ? undefined : "none",
+            }}
+            onPointerDown={startDraw}
+            onPointerMove={moveDraw}
+            onPointerUp={endDraw}
+            onLostPointerCapture={endDraw}
+            onContextMenu={(e) => e.preventDefault()}
+          />
           {started ? (
             <>
-              <canvas
-                ref={canvasRef}
-                className="game-canvas"
-                width={800}
-                height={600}
-                style={{
-                  cursor:
-                    tool === "fill" ? "url(/img/fill_cur.png) 7 38, crosshair" : undefined,
-                }}
-                onPointerDown={startDraw}
-                onPointerMove={moveDraw}
-                onPointerUp={endDraw}
-                onLostPointerCapture={endDraw}
-                onContextMenu={(e) => e.preventDefault()}
-              />
               {bubbles.length > 0 && (
                 <div className="chat-bubbles">
                   {bubbles.map((m) => (

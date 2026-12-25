@@ -627,12 +627,12 @@ select:disabled {
   gap: 14px;
   background: var(--COLOR_PANEL_LO);
   border-bottom: 2px solid var(--COLOR_PANEL_BORDER);
-  padding: 8px 16px;
+  padding: 10px 16px;
   flex-wrap: wrap;
 }
 
 .topbar-logo {
-  height: 40px;
+  height: 54px;
   filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.25));
 }
 
@@ -721,6 +721,7 @@ select:disabled {
 }
 
 .players li {
+  overflow: visible;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -743,7 +744,7 @@ select:disabled {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  margin-right: -8px;
+  margin-right: -14px;
 }
 
 .pname {
@@ -821,13 +822,14 @@ select:disabled {
   min-height: 0;
 }
 
-/* lobby board keeps the canvas shape */
-.board:not(.with-canvas) {
-  align-self: flex-start;
-  aspect-ratio: 4 / 3;
-}
 
 .board-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: #333;
   padding: 22px 34px;
@@ -2241,4 +2243,18 @@ select:disabled {
   color: #17db17;
   font-weight: 900;
   flex: 0 0 auto;
+}
+
+/* owner crown under the rank */
+.prank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.owner-icon {
+  width: 14px;
+  height: 14px;
+  image-rendering: pixelated;
 }
