@@ -10,6 +10,31 @@ import { pickWordOptions } from "./words";
 // feature11: how long the word reveal stays up before the next round
 const REVEAL_MS = 4000;
 
+// original close guess: edit distance 1, or 2 for words longer than 6
+// letters (the server then broadcasts "$ is close!" to the room)
+function isCloseGuess(guess: string, word: string): boolean {
+  const a = guess.trim().toLowerCase();
+  const b = word.trim().toLowerCase();
+  if (!a || a === b) return false;
+  const threshold = b.length > 6 ? 2 : 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    prev = cur;
+    if (prev[b.length] > threshold && i > threshold && Math.abs(a.length - b.length) > threshold) {
+      // early exit is unsafe in general; fall through to full DP result
+    }
+  }
+  return prev[b.length] <= threshold;
+}
+
 interface CreateRoomPayload {
   hostName: string;
   settings?: Partial<RoomSettings>;
@@ -87,6 +112,21 @@ interface WordChosenPayload {
   word2?: unknown; // combination mode: the second picked word
 }
 
+interface KickPayload {
+  targetId?: unknown;
+  ban?: unknown;
+}
+
+interface ReportPayload {
+  targetId?: unknown;
+  reasons?: unknown;
+}
+
+interface ModAck {
+  ok: boolean;
+  error?: string;
+}
+
 interface StartPayload {
   customWords?: unknown; // host's comma-separated custom word list (id22)
 }
@@ -134,6 +174,15 @@ export class MessageHandler {
     socket.on("chat", (payload: ChatPayload) => this.handleChat(socket, payload));
     socket.on("guess", (payload: ChatPayload) => this.handleGuess(socket, payload));
     socket.on("vote", (payload: { like?: unknown }) => this.handleVote(socket, payload));
+    socket.on("kick_player", (payload: KickPayload, ack) =>
+      this.handleKickPlayer(socket, payload, ack),
+    );
+    socket.on("votekick", (payload: KickPayload, ack) =>
+      this.handleVotekick(socket, payload, ack),
+    );
+    socket.on("report_player", (payload: ReportPayload, ack) =>
+      this.handleReportPlayer(socket, payload, ack),
+    );
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -199,6 +248,11 @@ export class MessageHandler {
       ack?.(this.ackFor(room, socket.id));
       return;
     }
+    const blocked = this.joinBlockReason(room, socket);
+    if (blocked) {
+      ack?.({ ok: false, error: blocked });
+      return;
+    }
     this.leaveCurrentRoom(socket);
     const player = room.addPlayer(socket.id, name, payload.avatar);
     this.membership.set(socket.id, id);
@@ -228,7 +282,7 @@ export class MessageHandler {
       Number.isInteger(langNum) && langNum >= 0 && langNum <= 27 ? langNum : 0;
     this.leaveCurrentRoom(socket);
     const open = [...this.rooms.values()].filter(
-      (r) => r.isPublic && !r.isFull,
+      (r) => r.isPublic && !r.isFull && !this.joinBlockReason(r, socket),
     );
     open.sort((a, b) => a.players.size - b.players.size); // least crowded first
     let room = open[open.length -1]; // newest among the least crowded
@@ -307,7 +361,10 @@ export class MessageHandler {
   }
 
   // remove the socket's player from its room, notify others, drop empty rooms
-  private leaveCurrentRoom(socket: Socket): void {
+  private leaveCurrentRoom(
+    socket: Socket,
+    reason: "left" | "kicked" | "banned" = "left",
+  ): void {
     const roomId = this.membership.get(socket.id);
     if (!roomId) return;
     this.membership.delete(socket.id);
@@ -328,8 +385,19 @@ export class MessageHandler {
     socket.to(roomId).emit("player_left", {
       playerId: socket.id,
       playerName: leavingName,
+      reason,
       players: this.playerList(room),
     });
+    // moderation: keep an in-flight votekick consistent with the leaver
+    if (room.votekick) {
+      if (room.votekick.targetId === socket.id) {
+        this.clearVotekick(room, false);
+      } else {
+        room.votekick.voters.delete(socket.id);
+        if (room.votekick.voters.size === 0) this.clearVotekick(room, false);
+        else this.broadcastVotekick(room);
+      }
+    }
     if (wasHost) {
       const host = room.host;
       if (host) {
@@ -351,6 +419,193 @@ export class MessageHandler {
 
   private playerList(room: Room): ReturnType<Player["toPublic"]>[] {
     return [...room.players.values()].map((p) => this.view(room, p));
+  }
+
+  private ipOf(socket: Socket): string {
+    const addr = socket.handshake.address ?? "";
+    return addr.startsWith("::ffff:") ? addr.slice(7) : addr;
+  }
+
+  // original join errors driven by moderation: banned / kicked too many
+  // times (>= 3 kicks) / still on the 60s kick cooldown
+  private joinBlockReason(room: Room, socket: Socket): string | null {
+    const ip = this.ipOf(socket);
+    if (room.bannedIps.has(ip)) return "You are banned from this room!";
+    const log = room.kickLog.get(ip);
+    if (log) {
+      if (log.count >= 3) return "You have been kicked too many times!";
+      if (log.until > Date.now()) return "You are on a kick cooldown!";
+    }
+    return null;
+  }
+
+  private clearVotekick(room: Room, cooldownInitiator: boolean): void {
+    const vk = room.votekick;
+    if (!vk) return;
+    clearTimeout(vk.timer);
+    room.votekick = null;
+    if (cooldownInitiator) {
+      room.votekickCooldowns.set(vk.initiatorId, Date.now() + 30_000);
+    }
+  }
+
+  private broadcastVotekick(room: Room): void {
+    const vk = room.votekick;
+    if (!vk) return;
+    const initiator = room.getPlayer(vk.initiatorId);
+    const target = room.getPlayer(vk.targetId);
+    if (!initiator || !target) return;
+    const needed = Math.floor((room.players.size - 1) / 2) + 1;
+    this.io.to(room.id).emit("votekick_update", {
+      initiatorId: vk.initiatorId,
+      initiatorName: initiator.name,
+      targetId: vk.targetId,
+      targetName: target.name,
+      votes: vk.voters.size,
+      needed,
+    });
+  }
+
+  // shared kick/ban removal: reason rides player_left, target gets kicked
+  private removeAsModerated(
+    room: Room,
+    targetId: string,
+    reason: "kicked" | "banned",
+  ): void {
+    const targetSocket = this.io.sockets.sockets.get(targetId);
+    if (!targetSocket) return;
+    if (room.votekick?.targetId === targetId) this.clearVotekick(room, false);
+    const ip = this.ipOf(targetSocket);
+    const log = room.kickLog.get(ip) ?? { count: 0, until: 0 };
+    log.count += 1;
+    log.until = Date.now() + 60_000;
+    room.kickLog.set(ip, log);
+    if (reason === "banned") room.bannedIps.add(ip);
+    targetSocket.emit("kicked", { reason });
+    this.leaveCurrentRoom(targetSocket, reason);
+    targetSocket.disconnect(true);
+  }
+
+  // owner direct kick/ban (original player-modal buttons, private rooms)
+  private handleKickPlayer(
+    socket: Socket,
+    payload: KickPayload,
+    ack?: (res: ModAck) => void,
+  ): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    const player = room?.getPlayer(socket.id);
+    if (!room || !player) {
+      ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    const targetId = String(payload?.targetId ?? "");
+    const target = room.getPlayer(targetId);
+    if (!target || target.id === socket.id) {
+      ack?.({ ok: false, error: "Player not found" });
+      return;
+    }
+    const ban = payload?.ban === true;
+    if (!player.isHost || room.isPublic) {
+      ack?.({
+        ok: false,
+        error: ban
+          ? "Only the room owner can ban players"
+          : "Only the room owner can kick players",
+      });
+      return;
+    }
+    this.removeAsModerated(room, targetId, ban ? "banned" : "kicked");
+    ack?.({ ok: true });
+  }
+
+  // votekick (original): clicking Votekick starts a vote against a player
+  // (the lobby owner is protected); further clicks add votes, broadcast as
+  // "$ is voting to kick $ (votes/needed)" until majority kicks the target
+  // or the vote expires after 30s (initiator then on a 30s cooldown)
+  private handleVotekick(
+    socket: Socket,
+    payload: KickPayload,
+    ack?: (res: ModAck) => void,
+  ): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    const player = room?.getPlayer(socket.id);
+    if (!room || !player) {
+      ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    const targetId = String(payload?.targetId ?? "");
+    const target = room.getPlayer(targetId);
+    if (!target || target.id === socket.id) {
+      ack?.({ ok: false, error: "Player not found" });
+      return;
+    }
+    if (target.isHost) {
+      ack?.({ ok: false, error: "You can not votekick the lobby owner!" });
+      return;
+    }
+    const active = room.votekick;
+    if (active && active.targetId !== targetId) {
+      ack?.({ ok: false, error: "A votekick is already in progress!" });
+      return;
+    }
+    if (!active) {
+      if ((room.votekickCooldowns.get(socket.id) ?? 0) > Date.now()) {
+        ack?.({ ok: false, error: "You are on a kick cooldown!" });
+        return;
+      }
+      room.votekick = {
+        targetId,
+        initiatorId: socket.id,
+        voters: new Set([socket.id]),
+        timer: setTimeout(() => this.clearVotekick(room, true), 30_000),
+      };
+    } else {
+      if (active.voters.has(socket.id)) {
+        ack?.({ ok: true });
+        return;
+      }
+      active.voters.add(socket.id);
+    }
+    const vk = room.votekick;
+    const needed = Math.floor((room.players.size - 1) / 2) + 1;
+    if (vk && vk.voters.size >= needed) {
+      this.clearVotekick(room, true);
+      this.removeAsModerated(room, targetId, "kicked");
+    } else {
+      this.broadcastVotekick(room);
+    }
+    ack?.({ ok: true });
+  }
+
+  private handleReportPlayer(
+    socket: Socket,
+    payload: ReportPayload,
+    ack?: (res: ModAck) => void,
+  ): void {
+    const roomId = this.membership.get(socket.id);
+    const room = roomId ? this.rooms.get(roomId) : undefined;
+    const player = room?.getPlayer(socket.id);
+    if (!room || !player) {
+      ack?.({ ok: false, error: "Room not found" });
+      return;
+    }
+    const targetId = String(payload?.targetId ?? "");
+    const target = room.getPlayer(targetId);
+    const reasons = Array.isArray(payload?.reasons)
+      ? payload.reasons.map((r) => String(r)).slice(0, 5)
+      : [];
+    if (!target || target.id === socket.id) {
+      ack?.({ ok: false, error: "Player not found" });
+      return;
+    }
+    if (reasons.length === 0) {
+      ack?.({ ok: false, error: "Please select the reasons for your report" });
+      return;
+    }
+    room.reports.push({ targetId, reporterId: socket.id, reasons });
+    ack?.({ ok: true });
   }
 
   // lobby: a player toggles their ready flag; everyone gets the fresh list.
@@ -461,7 +716,7 @@ export class MessageHandler {
   // public rooms: once at least two players are present (and no match is
   // running) the game starts itself after a short grace period — the original
   // public flow has no host, ready or start step
-  private maybeAutoStart(room: Room): void {
+  private maybeAutoStart(room: Room, delayMs = 2000): void {
     if (!room.isPublic || room.autoStartTimer) return;
     if (room.players.size < 2) return;
     if (room.game && room.game.phase !== "game_over") return;
@@ -471,7 +726,7 @@ export class MessageHandler {
       if (room.players.size < 2) return;
       if (room.game && room.game.phase !== "game_over") return;
       this.startGameInternal(room);
-    }, 2000);
+    }, delayMs);
   }
 
   // the join ack shared by create/join/join_public: room identity plus the
@@ -586,6 +841,21 @@ export class MessageHandler {
         pid === drawer.id ? { ...base, wordOptions } : base,
       );
     }
+    // original: the drawer has 15s to choose — then a word is auto-picked
+    if (game.wordSelectTimer) clearTimeout(game.wordSelectTimer);
+    game.wordSelectTimer = setTimeout(() => {
+      if (room.game !== game || game.phase !== "word_select") return;
+      const pick = (arr: string[]): string =>
+        arr[Math.floor(Math.random() * arr.length)];
+      if (room.settings.wordMode === 2) {
+        const half = Math.ceil(wordOptions.length / 2);
+        const w1 = pick(wordOptions.slice(0, half));
+        const w2 = pick(wordOptions.slice(half));
+        this.startDrawing(room, game, `${w1} ${w2}`, [w1.length, w2.length]);
+      } else {
+        this.startDrawing(room, game, pick(wordOptions), null);
+      }
+    }, 15_000);
   }
 
   // feature10: the drawer picks one of the offered words -> drawing phase.
@@ -612,11 +882,21 @@ export class MessageHandler {
       finalWord = `${word} ${word2}`;
       wordLengths = [word.length, word2.length];
     }
-    game.chooseWord(finalWord);
+    this.startDrawing(room, game, finalWord, wordLengths);
+  }
+
+  // shared by manual picks and the 15s auto-pick: choose, time, hint
+  private startDrawing(
+    room: Room,
+    game: Game,
+    word: string,
+    wordLengths: [number, number] | null,
+  ): void {
+    game.chooseWord(word);
     game.wordLengths = wordLengths;
     this.io.to(room.id).emit("word_chosen", {
-      drawerId: socket.id,
-      wordLength: finalWord.length,
+      drawerId: game.drawerId,
+      wordLength: word.length,
       ...(wordLengths ? { wordLengths } : {}),
     });
     // feature11: the draw timer runs from the moment the word is picked
@@ -638,6 +918,7 @@ export class MessageHandler {
       );
     }
   }
+
 
   // feature15: fire one scheduled hint (guards: the same game, still drawing)
   private revealHint(roomId: string, game: Game): void {
@@ -726,8 +1007,9 @@ export class MessageHandler {
       this.io.to(room.id).emit("game_over", {
         winners: standings.filter((p) => p.score === top),
       });
-      // public matches chain straight into the next game (no host, no button)
-      this.maybeAutoStart(room);
+      // public matches chain straight into the next game (no host, no button);
+      // the podium stays up ~10s first (original pacing)
+      this.maybeAutoStart(room, 10_000);
       return;
     }
     game.round += 1;
@@ -909,6 +1191,19 @@ export class MessageHandler {
       !game.guessedPlayers.has(socket.id) &&
       text.toLowerCase() === game.word.trim().toLowerCase();
     if (!correct || !game) {
+      // original close-guess packet (broadcast "$ is close!" to the room)
+      if (
+        game &&
+        game.phase === "drawing" &&
+        socket.id !== game.drawerId &&
+        !game.guessedPlayers.has(socket.id) &&
+        isCloseGuess(text, game.word)
+      ) {
+        this.io.to(roomId).emit("guess_close", {
+          playerId: socket.id,
+          playerName: player.name,
+        });
+      }
       this.io.to(roomId).emit("chat_message", {
         playerId: socket.id,
         playerName: player.name,

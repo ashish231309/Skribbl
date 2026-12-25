@@ -189,8 +189,15 @@ const COLOR_BOTTOM = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25];
 const SIZES = [4, 10, 20, 32, 40];
 
 // gear menu options
-type Hotkeys = { brush: string; fill: string; undo: string; clear: string; swap: string };
-const DEFAULT_HOTKEYS: Hotkeys = { brush: "B", fill: "F", undo: "U", clear: "C", swap: "S" };
+type Hotkeys = { brush: string; eraser: string; fill: string; undo: string; clear: string; swap: string };
+const DEFAULT_HOTKEYS: Hotkeys = { brush: "B", eraser: "E", fill: "F", undo: "U", clear: "C", swap: "S" };
+
+// f28: original report reasons (exact strings from the skribbl.io bundle)
+const REPORT_REASONS = [
+  "Inappropriate Messages / Drawings",
+  "Spam",
+  "Botting / Cheating",
+];
 const KEYBOARD_LAYOUTS: { code: string; label: string }[] = [
   { code: "en", label: "English" },
   { code: "de", label: "Deutsch" },
@@ -304,7 +311,7 @@ function App() {
     persistSetting("keyboard", JSON.stringify(DEFAULT_HOTKEYS));
   };
   const [sizeIdx, setSizeIdx] = useState(1);
-  const [tool, setTool] = useState<"brush" | "fill">("brush");
+  const [tool, setTool] = useState<"brush" | "eraser" | "fill">("brush");
   const [sizesOpen, setSizesOpen] = useState(false);
   const [colorsOpen, setColorsOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -366,17 +373,43 @@ function App() {
     system?: boolean;
     color?: string;
     guessed?: boolean; // feature13: "$ guessed the word!" line (green + bg)
+  muted?: boolean; // f28: locally muted player (original modal mute)
   };
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [bubbles, setBubbles] = useState<ChatLine[]>([]);
   const [myVote, setMyVote] = useState<boolean | null>(null);
+  // f28: original player modal (right-click) + local mute state
+  const [mutedIds, setMutedIds] = useState<Set<string>>(new Set());
+  const mutedIdsRef = useRef<Set<string>>(new Set());
+  const [modalPlayerId, setModalPlayerId] = useState<string | null>(null);
+  const [modError, setModError] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportSel, setReportSel] = useState<string[]>([]);
+  // f28: original 15s word-choice countdown shown in the game clock
+  const [wordSelectLeft, setWordSelectLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (phase !== "word_select") {
+      setWordSelectLeft(null);
+      return;
+    }
+    const end = Date.now() + 15_000;
+    const tick = () =>
+      setWordSelectLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+    tick();
+    const iv = setInterval(tick, 200);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
   const bubbleSeenRef = useRef<number | null>(null);
   const chatCountRef = useRef(0);
   const chatLogRef = useRef<HTMLDivElement>(null);
   const wasAtBottomRef = useRef(true);
   const playersRef = useRef<PlayerInfo[]>([]);
   const pushChat = (line: Omit<ChatLine, "key">) => {
+    if (!line.system && line.playerId && mutedIdsRef.current.has(line.playerId)) {
+      line = { ...line, muted: true };
+    }
     const el = chatLogRef.current;
     if (el)
       wasAtBottomRef.current =
@@ -444,16 +477,64 @@ function App() {
     const onLeft = (data: {
       playerId: string;
       playerName?: string;
+      reason?: string;
       players: PlayerInfo[];
     }) => {
       syncPlayers(data.players);
+      setModalPlayerId((cur) => (cur === data.playerId ? null : cur));
       pushChat({
         playerId: data.playerId,
         playerName: data.playerName ?? "",
-        text: tAt("$ left the room!", data.playerName ?? ""),
+        text: tAt(
+          data.reason === "kicked"
+            ? "$ has been kicked!"
+            : data.reason === "banned"
+              ? "$ has been banned!"
+              : "$ left the room!",
+          data.playerName ?? "",
+        ),
         system: true,
         color: "var(--COLOR_CHAT_TEXT_LEAVE)",
       });
+    };
+    // f28: original packets — close guess ("$ is close!"), votekick
+    // progress ("$ is voting to kick $ (votes/needed)"), kicked/banned
+    const onGuessClose = (data: { playerId: string; playerName: string }) => {
+      pushChat({
+        playerId: data.playerId,
+        playerName: data.playerName,
+        text: tAt("$ is close!", data.playerName),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_CLOSE)",
+      });
+    };
+    const onVotekickUpdate = (data: {
+      initiatorName: string;
+      targetName: string;
+      votes: number;
+      needed: number;
+    }) => {
+      pushChat({
+        playerId: "system",
+        playerName: "",
+        text: tAt("$ is voting to kick $ ($/$)", data.initiatorName, data.targetName, data.votes, data.needed),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_LEAVE)",
+      });
+    };
+    const onKicked = (data: { reason?: string }) => {
+      pushChat({
+        playerId: "system",
+        playerName: "",
+        text: t(data.reason === "banned" ? "You have been banned!" : "You have been kicked!"),
+        system: true,
+        color: "var(--COLOR_CHAT_TEXT_LEAVE)",
+      });
+      setStarted(false);
+      setSelfId(null);
+      setPlayers([]);
+      setRoomId("");
+      setModalPlayerId(null);
     };
     const onStart = (data: { players: PlayerInfo[] }) => {
       syncPlayers(data.players);
@@ -670,6 +751,9 @@ function App() {
     socket.on("player_joined", onJoined);
     socket.on("owner_changed", onOwnerChanged);
     socket.on("player_left", onLeft);
+    socket.on("guess_close", onGuessClose);
+    socket.on("votekick_update", onVotekickUpdate);
+    socket.on("kicked", onKicked);
     socket.on("player_ready", onPlayers);
     socket.on("chat_message", onChatMessage);
     socket.on("chat_spam", onChatSpam);
@@ -691,6 +775,9 @@ function App() {
       socket.off("player_joined", onJoined);
       socket.off("owner_changed", onOwnerChanged);
       socket.off("player_left", onLeft);
+      socket.off("guess_close", onGuessClose);
+      socket.off("votekick_update", onVotekickUpdate);
+      socket.off("kicked", onKicked);
       socket.off("player_ready", onPlayers);
       socket.off("chat_message", onChatMessage);
       socket.off("chat_spam", onChatSpam);
@@ -740,6 +827,7 @@ function App() {
       if (e.key.length !== 1) return;
       const k = e.key.toUpperCase();
       if (k === hotkeys.brush) setTool("brush");
+      else if (k === hotkeys.eraser) setTool("eraser");
       else if (k === hotkeys.fill) setTool("fill");
       else if (k === hotkeys.undo && started) undoStroke();
       else if (k === hotkeys.clear && started) clearCanvas();
@@ -908,6 +996,51 @@ function App() {
   const isHost = me?.isHost ?? false;
   const allReady = players.filter((p) => !p.isHost).every((p) => p.isReady);
   // feature10: only the current drawer may draw, and only after picking a word
+  // f28: player-modal actions (original: right-click a player row)
+  const modalPlayer = modalPlayerId
+    ? players.find((p) => p.id === modalPlayerId)
+    : undefined;
+  const toggleMutePlayer = (id: string) => {
+    setMutedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      mutedIdsRef.current = next;
+      return next;
+    });
+  };
+  const modAckError = (res: { ok: boolean; error?: string } | undefined) => {
+    if (res && !res.ok) {
+      setModError(t(res.error ?? ""));
+      return true;
+    }
+    return false;
+  };
+  const modKick = (ban: boolean) => {
+    if (!modalPlayerId) return;
+    socket.emit("kick_player", { targetId: modalPlayerId, ban }, (res: { ok: boolean; error?: string }) => {
+      if (!modAckError(res)) setModalPlayerId(null);
+    });
+  };
+  const modVotekick = () => {
+    if (!modalPlayerId) return;
+    socket.emit("votekick", { targetId: modalPlayerId }, (res: { ok: boolean; error?: string }) => {
+      if (!modAckError(res)) setModalPlayerId(null);
+    });
+  };
+  const modReport = () => {
+    if (!modalPlayerId || !modalPlayer) return;
+    socket.emit("report_player", { targetId: modalPlayerId, reasons: reportSel }, (res: { ok: boolean; error?: string }) => {
+      if (modAckError(res)) return;
+      pushChat({
+        playerId: "system",
+        playerName: "",
+        text: tAt("Your report for '$' has been sent!", modalPlayer.name),
+        system: true,
+      });
+      setModalPlayerId(null);
+    });
+  };
   const isDrawer = selfId !== null && selfId === drawerId;
   const showToolbar = started && phase === "drawing" && isDrawer;
   const drawerPlayer = players.find((p) => p.id === drawerId);
@@ -1023,7 +1156,7 @@ function App() {
     const data = img.data;
     const iw = img.width;
     const ih = img.height;
-    const [fr, fg, fb] = rgbOf(stroke.color);
+    const [fr, fg, fb] = rgbOf(stroke.tool === "eraser" ? "#ffffff" : stroke.color);
     // original disc: integer center, dist² < floor(size/2)², exact color
     const stamp = (cx: number, cy: number, c: number) => {
       const d = c * c;
@@ -1673,7 +1806,7 @@ function App() {
       {roomId && (
         <div className="game-bar">
           <div className="game-clock">
-            <div className="text">{timeLeft}</div>
+            <div className="text">{phase === "word_select" && wordSelectLeft !== null ? wordSelectLeft : timeLeft}</div>
           </div>
           <div className="game-round">
             <div className="text">
@@ -1748,6 +1881,14 @@ function App() {
               <li
                 key={p.id}
                 className={`player${p.id === selfId ? " me" : ""}${guessedIds.has(p.id) ? " guessed" : ""}`}
+                onContextMenu={(e) => {
+                  if (p.id === selfId) return;
+                  e.preventDefault();
+                  setModError("");
+                  setReportSel([]);
+                  setReportOpen(false);
+                  setModalPlayerId(p.id);
+                }}
               >
                 <span className="player-rank">
                   #{rankedIds.indexOf(p.id) + 1}
@@ -1755,6 +1896,9 @@ function App() {
                 <span className="player-icons">
                   {p.isHost && (
                     <span className="icon owner" title={t("Room owner")} />
+                  )}
+                  {mutedIds.has(p.id) && (
+                    <span className="icon mute" title={t("Muted")} />
                   )}
                   {!started && !isPublic && p.isReady && (
                     <span className="ready-check" title={t("Ready \u2713")}>
@@ -1779,6 +1923,59 @@ function App() {
               </li>
             ))}
           </ul>
+          {modalPlayer && (
+            <div
+              className="modal-player-backdrop"
+              onClick={() => setModalPlayerId(null)}
+            >
+              <div
+                className="modal-player"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3>{modalPlayer.name}</h3>
+                <div className="mp-buttons">
+                  <button onClick={() => toggleMutePlayer(modalPlayer.id)}>
+                    {t(mutedIds.has(modalPlayer.id) ? "Unmute" : "Mute")}
+                  </button>
+                  <button onClick={() => setReportOpen((o) => !o)}>
+                    {t("Report")}
+                  </button>
+                  <button onClick={modVotekick}>{t("Votekick")}</button>
+                  {me?.isHost && !isPublic && (
+                    <>
+                      <button onClick={() => modKick(false)}>{t("Kick")}</button>
+                      <button onClick={() => modKick(true)}>{t("Ban")}</button>
+                    </>
+                  )}
+                </div>
+                {reportOpen && (
+                  <div className="mp-report">
+                    <div className="mp-report-title">
+                      {t("Please select the reasons for your report")}
+                    </div>
+                    {REPORT_REASONS.map((r) => (
+                      <label key={r}>
+                        <input
+                          type="checkbox"
+                          checked={reportSel.includes(r)}
+                          onChange={() =>
+                            setReportSel((prev) =>
+                              prev.includes(r)
+                                ? prev.filter((x) => x !== r)
+                                : [...prev, r],
+                            )
+                          }
+                        />{" "}
+                        {t(r)}
+                      </label>
+                    ))}
+                    <button onClick={modReport}>{t("Submit")}</button>
+                  </div>
+                )}
+                {modError && <div className="mp-error">{modError}</div>}
+              </div>
+            </div>
+          )}
           {/* ready-up (private rooms) */}
           {!started && !isPublic && !isHost && (
             <div className="lobby-actions">
@@ -2107,7 +2304,7 @@ function App() {
             {chat.map((m) => (
                 <p
                   key={m.key}
-                  className={m.guessed ? "guessed" : ""}
+                  className={(m.guessed ? "guessed" : "") + (m.muted ? " muted-line" : "")}
                   style={{
                     color: m.system
                       ? m.color
@@ -2284,6 +2481,14 @@ function App() {
             >
               <div className="icon" style={{ backgroundImage: "url(/img/fill.gif)" }} />
               <div className="key">{hotkeys.fill}</div>
+            </div>
+            <div
+              className={`tool clickable ${tool === "eraser" ? "selected" : ""}`}
+              title={`${t("Eraser")} (${hotkeys.eraser})`}
+              onClick={() => setTool("eraser")}
+            >
+              <div className="icon" style={{ backgroundImage: "url(/img/eraser.png)" }} />
+              <div className="key">{hotkeys.eraser}</div>
             </div>
           </div>
           <div className="toolbar-actions">

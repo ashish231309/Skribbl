@@ -2649,3 +2649,90 @@ select:disabled {
   color: #17db17;
   font-weight: 900;
 }
+
+/* f28: original player modal (right-click a player row) + local mute.
+   Mirrors the original .modal-container-player panel: centred card with
+   the player name, action buttons, and the report-reasons checklist. */
+.modal-player-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal-player {
+  background: #fff;
+  border-radius: 6px;
+  padding: 16px 18px;
+  width: 300px;
+  max-width: 92vw;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+  text-align: center;
+}
+.modal-player h3 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  color: #111;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modal-player .mp-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.modal-player .mp-buttons button,
+.modal-player .mp-report button {
+  background: #2c8de7;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.modal-player .mp-buttons button:hover,
+.modal-player .mp-report button:hover {
+  filter: brightness(1.12);
+}
+.modal-player .mp-report {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  margin-top: 12px;
+  font-size: 14px;
+  color: #111;
+}
+.modal-player .mp-report-title {
+  font-weight: 700;
+  text-align: center;
+  margin-bottom: 2px;
+}
+.modal-player .mp-report label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.modal-player .mp-report button {
+  align-self: center;
+  margin-top: 4px;
+}
+.modal-player .mp-error {
+  color: #c00;
+  font-size: 13px;
+  min-height: 16px;
+  margin-top: 10px;
+}
+.player-icons .icon.mute {
+  background-image: url(/img/mute.gif);
+}
+.chat-log p.muted-line {
+  opacity: 0.45;
+}

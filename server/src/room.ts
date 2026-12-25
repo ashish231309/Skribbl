@@ -26,6 +26,18 @@ export class Room {
   customWords: WordEntry[] = [];
   // public rooms auto-start ~2s after enough players are present
   autoStartTimer: NodeJS.Timeout | null = null;
+  // moderation (original player modal): bans + kick history by IP, an
+  // optional votekick in flight, votekick initiator cooldowns, reports
+  readonly bannedIps = new Set<string>();
+  readonly kickLog = new Map<string, { count: number; until: number }>();
+  votekick: {
+    targetId: string;
+    initiatorId: string;
+    voters: Set<string>;
+    timer: NodeJS.Timeout;
+  } | null = null;
+  readonly votekickCooldowns = new Map<string, number>();
+  readonly reports: { targetId: string; reporterId: string; reasons: string[] }[] = [];
 
   constructor(
     id: string,

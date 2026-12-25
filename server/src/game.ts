@@ -21,6 +21,7 @@ export class Game {
   // carried in join state so late joiners render the same round-end overlay
   lastReason: string | undefined;
   private timer: NodeJS.Timeout | null = null;
+  wordSelectTimer: NodeJS.Timeout | null = null; // 15s auto-pick (original)
   // feature15: scheduled hint reveals + the letters already shown this round
   hintTimers: NodeJS.Timeout[] = [];
   revealedLetters = new Set<string>();
@@ -41,6 +42,10 @@ export class Game {
 
   // feature10: the drawer's choice starts the drawing phase
   chooseWord(word: string): void {
+    if (this.wordSelectTimer) {
+      clearTimeout(this.wordSelectTimer);
+      this.wordSelectTimer = null;
+    }
     this.word = word;
     this.wordOptions = [];
     this.phase = "drawing";
@@ -74,6 +79,10 @@ export class Game {
     this.wordLengths = null;
     this.lastReason = undefined;
     this.strokes = [];
+    if (this.wordSelectTimer) {
+      clearTimeout(this.wordSelectTimer);
+      this.wordSelectTimer = null;
+    }
     this.guessedPlayers.clear();
     this.roundPoints.clear();
     this.votes.clear();
