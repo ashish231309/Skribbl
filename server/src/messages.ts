@@ -899,6 +899,9 @@ export class MessageHandler {
       wordLength: word.length,
       ...(wordLengths ? { wordLengths } : {}),
     });
+    // original: the drawer is told the word privately — on auto-pick they
+    // never chose it themselves, but must still see what to draw
+    this.io.sockets.sockets.get(game.drawerId)?.emit("word_assigned", { word });
     // feature11: the draw timer runs from the moment the word is picked
     game.startDrawTimer(room.settings.drawTime, () =>
       this.endRound(room, game, "time"),

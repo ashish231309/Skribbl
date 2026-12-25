@@ -2650,89 +2650,338 @@ select:disabled {
   font-weight: 900;
 }
 
-/* f28: original player modal (right-click a player row) + local mute.
-   Mirrors the original .modal-container-player panel: centred card with
-   the player name, action buttons, and the report-reasons checklist. */
+/* f29: player modal rebuilt to the original .modal-container-player
+   (style.css): blue blur panel 350px, player block left (10em column,
+   avatar+name), buttons column right, report-menu rows with
+   auto-width checkboxes. Replaces the f28 white-card version whose
+   rows broke because panel input styles stretched the checkboxes. */
 .modal-player-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  z-index: 90;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 15px;
 }
 .modal-player {
-  background: #fff;
-  border-radius: 6px;
-  padding: 16px 18px;
-  width: 300px;
-  max-width: 92vw;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
-  text-align: center;
+  background-color: var(--COLOR_PANEL_BG);
+  backdrop-filter: blur(4px);
+  border-radius: 10px;
+  box-shadow: 0 0 50px rgba(0, 0, 0, 0.15);
+  width: 350px;
+  max-width: 95vw;
+  display: flex;
+  justify-content: space-between;
+  padding: 1em;
+  color: #fff;
 }
-.modal-player h3 {
-  margin: 0 0 12px;
-  font-size: 18px;
-  color: #111;
+.modal-player .mp-player {
+  width: 10em;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.modal-player .mp-avatar {
+  width: 6em;
+  height: 6em;
+}
+.modal-player .mp-avatar .avatar {
+  width: 100%;
+  height: 100%;
+}
+.modal-player .mp-name {
+  width: 100%;
+  font-weight: 700;
+  text-align: center;
+  margin-top: 0.4em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.modal-player .mp-side {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  margin-left: 1em;
+  min-width: 0;
+}
 .modal-player .mp-buttons {
   display: flex;
-  gap: 8px;
-  justify-content: center;
-  flex-wrap: wrap;
+  flex-direction: column;
 }
-.modal-player .mp-buttons button,
-.modal-player .mp-report button {
+.modal-player button {
   background: #2c8de7;
   color: #fff;
   border: none;
-  border-radius: 4px;
-  padding: 8px 14px;
-  font-size: 14px;
-  font-weight: 700;
+  border-radius: 3px;
+  font-size: 1em;
+  height: 2.5em;
+  width: 100%;
+  margin-top: 0.5em;
   cursor: pointer;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.16);
 }
-.modal-player .mp-buttons button:hover,
-.modal-player .mp-report button:hover {
-  filter: brightness(1.12);
+.modal-player button:hover {
+  background: #1671c5;
+}
+.modal-player .mp-buttons button:first-child {
+  margin-top: 0;
+}
+.modal-player .mp-pair {
+  display: flex;
+}
+.modal-player .mp-pair button {
+  flex: 1 1 auto;
+  width: auto;
+}
+.modal-player .mp-pair .mp-kick {
+  margin-right: 0.5em;
 }
 .modal-player .mp-report {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  text-align: left;
-  margin-top: 12px;
-  font-size: 14px;
-  color: #111;
+  margin-top: 1em;
 }
-.modal-player .mp-report-title {
+.modal-player .mp-report-desc {
   font-weight: 700;
-  text-align: center;
-  margin-bottom: 2px;
+  font-size: 1.2em;
+  margin-bottom: 1em;
 }
-.modal-player .mp-report label {
+.modal-player .mp-report .row {
   display: flex;
+  margin-bottom: 0.35em;
   align-items: center;
-  gap: 6px;
+}
+.modal-player .mp-report .row input {
+  height: 1.1em;
+  width: auto;
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+  margin: 0 0.5em 0 0;
+}
+.modal-player .mp-report .row label {
+  flex: 1 1 auto;
   cursor: pointer;
 }
-.modal-player .mp-report button {
-  align-self: center;
-  margin-top: 4px;
+.modal-player #report-send {
+  height: 2.3em;
+  margin-top: 0.35em;
 }
 .modal-player .mp-error {
-  color: #c00;
-  font-size: 13px;
-  min-height: 16px;
-  margin-top: 10px;
+  color: #ffb3b3;
+  margin-top: 0.6em;
+  text-align: center;
 }
 .player-icons .icon.mute {
   background-image: url(/img/mute.gif);
 }
 .chat-log p.muted-line {
   opacity: 0.45;
+}
+
+/* mobile-only elements (portrait media query below switches them on) */
+.chat-input-mobile {
+  display: none;
+}
+.color-preview-mobile {
+  display: none;
+}
+
+/* f29: original portrait layout, values from style.css
+   @media (max-aspect-ratio: 1): UNIT 10vw, grid areas
+   bar / canvas / tools / players+chat / input, separate centred
+   mobile input row (desktop chat-form hidden), palette popup-only,
+   preview swapped for preview-mobile, hotkeys hidden, clock/round
+   repositioned, modal font 1.7vh. The input-top variant mirrors the
+   original .mobile-input-top area order. */
+@media (max-aspect-ratio: 1) {
+  :root {
+    --UNIT: 10vw;
+    --BORDER_GAP: 0.5vw;
+    --FONT_SIZE: 2.5vw;
+  }
+  .game.in-room {
+    display: grid;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    grid-template-columns: calc(50% - var(--BORDER_GAP) / 2) calc(50% - var(--BORDER_GAP) / 2);
+    grid-template-rows: var(--UNIT) min-content var(--UNIT) minmax(0, 1fr) min-content;
+    grid-template-areas:
+      "gamebar gamebar"
+      "board board"
+      "tools tools"
+      "players chat"
+      "input input";
+  }
+  .game.in-room.input-top {
+    grid-template-rows: var(--UNIT) min-content min-content var(--UNIT) minmax(0, 1fr);
+    grid-template-areas:
+      "gamebar gamebar"
+      "board board"
+      "input input"
+      "tools tools"
+      "players chat";
+  }
+  .shell {
+    display: contents;
+  }
+  .game.in-room .topbar {
+    display: none;
+  }
+  .game-bar {
+    grid-area: gamebar;
+    margin: 0;
+  }
+  .board {
+    grid-area: board;
+    width: 100%;
+    min-width: 0;
+  }
+  .game.in-room .board {
+    overflow: hidden;
+  }
+  .toolbar {
+    grid-area: tools;
+    height: var(--UNIT);
+    min-height: 0;
+    margin: 0;
+    flex-wrap: nowrap;
+    position: relative;
+  }
+  .toolbar .colors {
+    display: none;
+  }
+  .toolbar .colors.open {
+    display: flex;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + var(--BORDER_GAP));
+    height: auto;
+    z-index: 300;
+    filter: drop-shadow(0 0 0.2em rgba(0, 0, 0, 0.3));
+  }
+  .toolbar .colors.open .top,
+  .toolbar .colors.open .bottom {
+    height: calc(100vw / 13);
+  }
+  .toolbar .colors.open .color {
+    width: calc(100vw / 13);
+    height: calc(100vw / 13);
+  }
+  .toolbar .color-preview {
+    display: none;
+  }
+  .toolbar .color-preview-mobile {
+    display: inline-block;
+    width: var(--UNIT);
+    height: var(--UNIT);
+    flex: 0 0 auto;
+  }
+  .toolbar .color-preview-mobile svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .toolbar .tool {
+    width: var(--UNIT);
+    height: var(--UNIT);
+    flex: 0 0 auto;
+  }
+  .toolbar .tool .key {
+    display: none;
+  }
+  .toolbar-tools {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .toolbar-actions {
+    justify-content: flex-end;
+  }
+  .players-panel {
+    grid-area: players;
+    width: auto;
+    min-width: 0;
+  }
+  .chat-panel {
+    grid-area: chat;
+    width: auto;
+    min-width: 0;
+  }
+  .chat-panel .chat-form {
+    display: none;
+  }
+  .chat-input-mobile {
+    display: block;
+    grid-area: input;
+  }
+  .chat-input-mobile input {
+    width: 100%;
+    text-align: center;
+    border: none;
+    height: 34px;
+    font-size: 1.05em;
+  }
+  .players {
+    overflow-y: auto;
+  }
+  .player-icons .icon {
+    width: calc(var(--UNIT) / 2);
+    height: calc(var(--UNIT) / 2);
+  }
+  .game .game-clock {
+    left: calc(var(--UNIT) * 0.2);
+    top: calc(var(--UNIT) * -0.02);
+    width: calc(var(--UNIT) * 0.75);
+    height: calc(var(--UNIT) * 0.75);
+    font-size: 0.8em;
+  }
+  .game .game-clock .text {
+    line-height: 1;
+    padding-top: 5px;
+  }
+  .game .game-round {
+    font-size: 0.8em;
+    top: auto;
+    left: 0;
+    bottom: 0;
+    transform: none;
+  }
+  .game-word {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .modal-player-backdrop {
+    font-size: 1.7vh;
+  }
+  .modal-player {
+    width: 95vw;
+  }
+  /* home portrait (original values) */
+  .logo-big {
+    width: 95vw;
+    max-width: 65vh;
+  }
+  .logo-big img {
+    width: 100%;
+    height: auto;
+  }
+  .panels {
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    width: 95vw;
+    max-width: 55vh;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .panels .panel {
+    width: 100%;
+  }
 }

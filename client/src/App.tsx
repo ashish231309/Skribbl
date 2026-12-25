@@ -629,6 +629,10 @@ function App() {
       setCombinationFirst(null);
       setTimeLeft(drawTimeRef.current); // #game-clock counts down from here
     };
+    // f29: private word delivery to the drawer (auto-pick path)
+    const onWordAssigned = (data: { word?: string }) => {
+      if (data.word) setRevealedWord(data.word);
+    };
     // feature14: authoritative score lists (guess_result + round_end) —
     // refresh every player row so the list doubles as a live leaderboard
     const applyScores = (scores: { playerId: string; score: number }[]) => {
@@ -763,6 +767,7 @@ function App() {
     socket.on("start_game", onStart);
     socket.on("round_start", onRoundStart);
     socket.on("word_chosen", onWordChosen);
+    socket.on("word_assigned", onWordAssigned);
     socket.on("round_end", onRoundEnd);
     socket.on("game_over", onGameOver);
     socket.on("draw_data", onData);
@@ -787,6 +792,7 @@ function App() {
       socket.off("start_game", onStart);
       socket.off("round_start", onRoundStart);
       socket.off("word_chosen", onWordChosen);
+      socket.off("word_assigned", onWordAssigned);
       socket.off("round_end", onRoundEnd);
       socket.off("game_over", onGameOver);
       socket.off("draw_data", onData);
@@ -1156,7 +1162,7 @@ function App() {
     const data = img.data;
     const iw = img.width;
     const ih = img.height;
-    const [fr, fg, fb] = rgbOf(stroke.tool === "eraser" ? "#ffffff" : stroke.color);
+    const [fr, fg, fb] = rgbOf(stroke.tool === "eraser" ? "rgb(255, 255, 255)" : stroke.color);
     // original disc: integer center, dist² < floor(size/2)², exact color
     const stamp = (cx: number, cy: number, c: number) => {
       const d = c * c;
@@ -1625,7 +1631,7 @@ function App() {
   const rankedIds = [...players].sort((a, b) => b.score - a.score).map((p) => p.id);
 
   return (
-    <div className={`game${roomId ? " in-room" : ""}`}>
+    <div className={`game${roomId ? " in-room" : ""}${mobileChatLayout === "top" ? " input-top" : ""}`}>
       {/* logo; the gear button is in the game bar */}
       <header className="topbar">
         <a className="topbar-logo-link" href="/">
@@ -1932,47 +1938,72 @@ function App() {
                 className="modal-player"
                 onClick={(e) => e.stopPropagation()}
               >
-                <h3>{modalPlayer.name}</h3>
-                <div className="mp-buttons">
-                  <button onClick={() => toggleMutePlayer(modalPlayer.id)}>
-                    {t(mutedIds.has(modalPlayer.id) ? "Unmute" : "Mute")}
-                  </button>
-                  <button onClick={() => setReportOpen((o) => !o)}>
-                    {t("Report")}
-                  </button>
-                  <button onClick={modVotekick}>{t("Votekick")}</button>
-                  {me?.isHost && !isPublic && (
-                    <>
-                      <button onClick={() => modKick(false)}>{t("Kick")}</button>
-                      <button onClick={() => modKick(true)}>{t("Ban")}</button>
-                    </>
-                  )}
-                </div>
-                {reportOpen && (
-                  <div className="mp-report">
-                    <div className="mp-report-title">
-                      {t("Please select the reasons for your report")}
-                    </div>
-                    {REPORT_REASONS.map((r) => (
-                      <label key={r}>
-                        <input
-                          type="checkbox"
-                          checked={reportSel.includes(r)}
-                          onChange={() =>
-                            setReportSel((prev) =>
-                              prev.includes(r)
-                                ? prev.filter((x) => x !== r)
-                                : [...prev, r],
-                            )
-                          }
-                        />{" "}
-                        {t(r)}
-                      </label>
-                    ))}
-                    <button onClick={modReport}>{t("Submit")}</button>
+                <div className="mp-player">
+                  <div className="mp-avatar">
+                    <Avatar data={modalPlayer.avatar} />
                   </div>
-                )}
-                {modError && <div className="mp-error">{modError}</div>}
+                  <div className="mp-name">{modalPlayer.name}</div>
+                </div>
+                <div className="mp-side">
+                  <div className="mp-buttons">
+                    <button onClick={() => toggleMutePlayer(modalPlayer.id)}>
+                      {t(mutedIds.has(modalPlayer.id) ? "Unmute" : "Mute")}
+                    </button>
+                    <button onClick={() => setReportOpen((o) => !o)}>
+                      {t("Report")}
+                    </button>
+                    <button onClick={modVotekick}>{t("Votekick")}</button>
+                    {me?.isHost && !isPublic && (
+                      <div className="mp-pair">
+                        <button
+                          className="mp-kick"
+                          onClick={() => modKick(false)}
+                        >
+                          {t("Kick")}
+                        </button>
+                        <button onClick={() => modKick(true)}>{t("Ban")}</button>
+                      </div>
+                    )}
+                  </div>
+                  {reportOpen && (
+                    <div className="mp-report">
+                      <div className="mp-report-desc">
+                        {t("Please select the reasons for your report")}
+                      </div>
+                      {REPORT_REASONS.map((r) => (
+                        <div className="row" key={r}>
+                          <input
+                            type="checkbox"
+                            checked={reportSel.includes(r)}
+                            onChange={() =>
+                              setReportSel((prev) =>
+                                prev.includes(r)
+                                  ? prev.filter((x) => x !== r)
+                                  : [...prev, r],
+                              )
+                            }
+                          />
+                          <label
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setReportSel((prev) =>
+                                prev.includes(r)
+                                  ? prev.filter((x) => x !== r)
+                                  : [...prev, r],
+                              );
+                            }}
+                          >
+                            {t(r)}
+                          </label>
+                        </div>
+                      ))}
+                      <button id="report-send" onClick={modReport}>
+                        {t("Submit")}
+                      </button>
+                    </div>
+                  )}
+                  {modError && <div className="mp-error">{modError}</div>}
+                </div>
               </div>
             </div>
           )}
@@ -2355,6 +2386,24 @@ function App() {
         </aside>
       </div>
 
+          <form
+            className="chat-input-mobile"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const text = chatInput.trim();
+              if (text) {
+                if (phase === "drawing") socket.emit("guess", { text });
+                else socket.emit("chat", { text });
+              }
+              setChatInput("");
+            }}
+          >
+            <input
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder={t("Type your guess here...")}
+            />
+          </form>
       {started && (
         <footer
           className={`toolbar${showToolbar ? "" : " toolbar-hidden"}`}
@@ -2371,6 +2420,24 @@ function App() {
               setColorIdx(secondaryIdx);
               setSecondaryIdx(colorIdx);
             }}
+          >
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              <polygon
+                points="0,0 0,1 1,1 1,0"
+                style={{ fill: colorRgb(colorIdx) }}
+              />
+            </svg>
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              <polygon
+                points="0.85,0 1,0 1,1 0.15,1"
+                style={{ fill: colorRgb(secondaryIdx) }}
+              />
+            </svg>
+          </div>
+          <div
+            className="color-preview-mobile"
+            title={t("Left-/Rightclick to choose a color!")}
+            onClick={() => setColorsOpen((o) => !o)}
           >
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">
               <polygon
