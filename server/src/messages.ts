@@ -63,6 +63,7 @@ interface JoinGameState {
   word: string; // drawer / reveal only — guessers stay blind
   timeLeft: number;
   reason?: string; // round_end: why the round ended
+  scores?: { playerId: string; name: string; score: number; gained: number }[]; // round_end reveal scoreboard
   revealed: { index: number; letter: string }[]; // hint pairs shown so far
   strokes: Stroke[];
   guessedIds: string[];
@@ -800,6 +801,7 @@ export class MessageHandler {
             ? room.settings.drawTime
             : 0,
       reason: game.lastReason,
+      scores: game.phase === "round_end" ? game.lastRevealScores : undefined,
       revealed,
       strokes: game.strokes,
       guessedIds: [...game.guessedPlayers],
@@ -967,17 +969,24 @@ export class MessageHandler {
     if (game.phase !== "drawing") return;
     game.endRound();
     // original scoring tail: drawer-left voids the turn's guesser points;
-    // otherwise the drawer is paid 25% of them now (nobody guessed → 0)
+    // otherwise the drawer is paid 25% of them now (nobody guessed -> 0).
+    // gained = points earned THIS round per player -- the reveal overlay
+    // lists it for everyone (original score triples [id, total, gained];
+    // shown as a red 0 when the drawer left or nobody scored)
+    const gained = new Map<string, number>();
     if (reason === "drawer_left") {
       for (const [pid, pts] of game.roundPoints) {
         const p = room.getPlayer(pid);
         if (p) p.score -= pts;
       }
     } else if (game.roundPoints.size > 0) {
+      for (const [pid, pts] of game.roundPoints) gained.set(pid, pts);
+      const total = [...game.roundPoints.values()].reduce((a, b) => a + b, 0);
       const drawer = room.getPlayer(game.drawerId);
       if (drawer) {
-        const total = [...game.roundPoints.values()].reduce((a, b) => a + b, 0);
-        drawer.score += Math.round(total * 0.25);
+        const bonus = Math.round(total * 0.25);
+        drawer.score += bonus;
+        gained.set(drawer.id, (gained.get(drawer.id) ?? 0) + bonus);
       }
     }
     game.roundPoints.clear();
@@ -987,7 +996,9 @@ export class MessageHandler {
       playerId: p.id,
       name: p.name,
       score: p.score,
+      gained: gained.get(p.id) ?? 0,
     }));
+    game.lastRevealScores = scores;
     this.io.to(room.id).emit("round_end", {
       word: game.word,
       reason,

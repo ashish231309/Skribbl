@@ -20,6 +20,12 @@ export class Game {
   // why the current reveal is showing (time / all_guessed / drawer_left) —
   // carried in join state so late joiners render the same round-end overlay
   lastReason: string | undefined;
+  // per-player reveal scoreboard of the last finished round (running
+  // total + points gained that round) — carried in join state so late
+  // joiners see the same round-end overlay as everyone else
+  lastRevealScores:
+    | { playerId: string; name: string; score: number; gained: number }[]
+    | undefined;
   private timer: NodeJS.Timeout | null = null;
   wordSelectTimer: NodeJS.Timeout | null = null; // 15s auto-pick (original)
   // feature15: scheduled hint reveals + the letters already shown this round
@@ -78,6 +84,7 @@ export class Game {
     this.wordOptions = [];
     this.wordLengths = null;
     this.lastReason = undefined;
+    this.lastRevealScores = undefined;
     this.strokes = [];
     if (this.wordSelectTimer) {
       clearTimeout(this.wordSelectTimer);

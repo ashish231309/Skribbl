@@ -1904,6 +1904,47 @@ select:disabled {
   font-size: 1em;
 }
 
+/* original round-end reveal scoreboard: fixed-width container, every
+   player's row spans the full width (identical box width per person);
+   name takes 80%, gained points 20%, zero in red */
+.board .overlay-content .reveal p span.word {
+  font-weight: 700;
+  color: #ffdfb4;
+  margin-left: 1ch;
+}
+
+.board .overlay-content .reveal .player-container {
+  display: flex;
+  flex-direction: column;
+  width: 23ch;
+}
+
+.board .overlay-content .reveal .player-container .player {
+  font-size: 1em;
+  width: 100%;
+  display: flex;
+  margin-bottom: -0.3em;
+}
+
+.board .overlay-content .reveal .player-container .player .name {
+  flex: 1 1 80%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board .overlay-content .reveal .player-container .player .score {
+  text-align: end;
+  flex: 0 0 20%;
+  font-weight: 700;
+  color: #17db17;
+}
+
+.board .overlay-content .reveal .player-container .player .score.zero {
+  color: #e01313;
+}
+
 .board .overlay-content .result {
   flex-direction: column;
   justify-content: center;

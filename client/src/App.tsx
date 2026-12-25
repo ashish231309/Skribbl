@@ -38,6 +38,7 @@ interface JoinGameState {
   word: string; // drawer / reveal only — guessers stay blind
   timeLeft: number;
   reason?: string; // round_end: why the round ended
+  scores?: { playerId: string; name: string; score: number; gained: number }[]; // round_end reveal scoreboard
   revealed: { index: number; letter: string }[]; // hint pairs shown so far
   strokes: Stroke[];
   guessedIds: string[];
@@ -358,6 +359,8 @@ function App() {
   const [roundEndInfo, setRoundEndInfo] = useState<{
     word: string;
     reason: string;
+    // every player's points gained this round (original reveal list)
+    scores?: { playerId: string; name: string; score: number; gained: number }[];
   } | null>(null);
   const [winners, setWinners] = useState<
     { id: string; name: string; score: number }[]
@@ -665,10 +668,10 @@ function App() {
       word: string;
       reason: string;
       nextDrawer: string | null;
-      scores?: { playerId: string; score: number }[];
+      scores?: { playerId: string; name: string; score: number; gained: number }[];
     }) => {
       setPhase("round_end");
-      setRoundEndInfo({ word: data.word, reason: data.reason });
+      setRoundEndInfo({ word: data.word, reason: data.reason, scores: data.scores });
       setTimeLeft(0);
       if (data.scores) applyScores(data.scores);
     };
@@ -923,7 +926,11 @@ function App() {
     setMyWord(iAmDrawer ? game.word : "");
     setRevealedWord(iAmDrawer ? game.word : "");
     if (game.phase === "round_end") {
-      setRoundEndInfo({ word: game.word, reason: game.reason ?? "time" });
+      setRoundEndInfo({
+        word: game.word,
+        reason: game.reason ?? "time",
+        scores: game.scores,
+      });
     } else {
       setRoundEndInfo(null);
     }
@@ -2199,10 +2206,27 @@ function App() {
                     {phase === "round_end" && (
                       <div className="reveal show">
                         <p>
-                          {t("The word was")}:{" "}
-                          <b>{roundEndInfo?.word ?? myWord}</b>
+                          {t("The word was")}
+                          <span className="word">
+                            {roundEndInfo?.word ?? myWord}
+                          </span>
                         </p>
                         <div className="reason">{reasonText}</div>
+                        <div className="player-container">
+                          {[...(roundEndInfo?.scores ?? [])]
+                            .sort((a, b) => b.gained - a.gained)
+                            .slice(0, 12)
+                            .map((s) => (
+                              <div className="player" key={s.playerId}>
+                                <span className="name">{s.name}</span>
+                                <span
+                                  className={`score${s.gained <= 0 ? " zero" : ""}`}
+                                >
+                                  {s.gained > 0 ? `+${s.gained}` : s.gained}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
                       </div>
                     )}
                     {phase === "game_over" && (
