@@ -916,9 +916,20 @@ function App() {
 
   const startGame = () => {
     setError("");
+    // original: starting a private room needs at least 2 players (the
+    // server rejects with the same message; this guard is instant)
+    if (players.length < 2) {
+      setError(t("You need at least 2 players to start the game!"));
+      return;
+    }
     // original id22: the host's custom words ride along with the start
     socket.emit("start_game", { customWords: customWords.trim() }, (res: StartAck) => {
-      if (!res?.ok) setError(res?.error ?? t("Could not start the game"));
+      if (!res?.ok)
+        setError(
+          res?.error === "You need at least 2 players to start the game!"
+            ? t("You need at least 2 players to start the game!")
+            : (res?.error ?? t("Could not start the game")),
+        );
     });
   };
 

@@ -832,7 +832,7 @@ select:disabled {
   flex-direction: column;
   justify-content: center;
   text-align: center;
-  padding: 0 44px 0 30px;
+  padding: 0 60px 0 34px;
   box-sizing: border-box;
 }
 
@@ -2000,6 +2000,12 @@ select:disabled {
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
+  /* avatar hats/crowns (special layer = 166% of the 48px box) extend
+     ~16px above/right of each avatar; give the scrollport matching
+     padding and pull it back with negative margins so the first row's
+     crown and right-edge brims are not clipped (rows stay 200px) */
+  padding: 18px 18px 18px 0;
+  margin: -18px -18px 0 0;
 }
 
 /* feature13 fix: below 1166px the single-row toolbar no longer fits the

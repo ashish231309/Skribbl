@@ -392,6 +392,11 @@ export class MessageHandler {
       ack?.({ ok: false, error: "Only the host can start the game" });
       return;
     }
+    // original: a private room needs at least 2 players to start
+    if (room.players.size < 2) {
+      ack?.({ ok: false, error: "You need at least 2 players to start the game!" });
+      return;
+    }
     // feature11: a finished game (game_over) may be restarted by the host
     if (room.game && room.game.phase !== "game_over") {
       ack?.({ ok: false, error: "Game already in progress" });
