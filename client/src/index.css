@@ -182,6 +182,8 @@ select:disabled {
 }
 
 .logo-big img {
+  max-width: 94vw;
+  height: auto;
   filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.25));
 }
 
@@ -997,6 +999,7 @@ select:disabled {
 }
 
 .toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   /* parity: original #game-toolbar { gap: --BORDER_GAP; height: --UNIT;
@@ -1972,10 +1975,11 @@ select:disabled {
 .chat-bubbles {
   display: none;
   position: absolute;
-  top: 6px;
-  left: 6px;
+  bottom: 6px;
+  right: 6px;
   z-index: 4;
   flex-direction: column;
+  align-items: flex-end;
   gap: 4px;
   max-width: 75%;
   pointer-events: none;
@@ -2023,6 +2027,13 @@ select:disabled {
   opacity: 1;
   filter: none;
   transform: scale(1.2);
+}
+
+.likes img {
+  width: 34px;
+  height: 34px;
+  display: block;
+  image-rendering: pixelated;
 }
 
 /* chat input position */
@@ -2082,4 +2093,100 @@ select:disabled {
   gap: 4px;
   margin-bottom: 12px;
   font-weight: 700;
+}
+
+/* portrait game layout */
+@media (max-width: 900px) {
+  .game.in-room {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .shell {
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .players-panel,
+  .chat-panel {
+    min-height: 0;
+  }
+
+  .game.in-room .board {
+    overflow: hidden;
+  }
+
+  .game.in-room .board .room {
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .game .game-clock {
+    left: calc(var(--UNIT) * 0.2);
+    top: calc(var(--UNIT) * -0.02);
+    width: calc(var(--UNIT) * 0.75);
+    height: calc(var(--UNIT) * 0.75);
+    font-size: 0.8em;
+  }
+
+  .game .game-clock .text {
+    line-height: 1;
+    padding-top: 5px;
+  }
+
+  .game .game-round {
+    font-size: 0.8em;
+    top: auto;
+    left: 0;
+    bottom: 0;
+    transform: none;
+  }
+
+  .chat-bubbles {
+    display: flex;
+  }
+
+  /* palette lives behind the color preview, like the original */
+  .toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .toolbar .colors {
+    display: none;
+  }
+
+  .toolbar .colors.open {
+    display: flex;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + var(--BORDER_GAP));
+    height: auto;
+    z-index: 300;
+    filter: drop-shadow(0 0 0.2em rgba(0, 0, 0, 0.3));
+  }
+
+  .toolbar .colors.open .top,
+  .toolbar .colors.open .bottom {
+    height: 34px;
+  }
+
+  .toolbar .colors.open .color {
+    width: auto;
+    height: 100%;
+  }
+}
+
+@media (max-width: 400px) {
+  .toolbar {
+    gap: 4px;
+  }
+
+  .toolbar .tool,
+  .toolbar .sizes,
+  .toolbar .color-preview {
+    width: 42px;
+    height: 42px;
+  }
 }

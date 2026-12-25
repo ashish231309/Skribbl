@@ -295,6 +295,7 @@ function App() {
   const [sizeIdx, setSizeIdx] = useState(1);
   const [tool, setTool] = useState<"brush" | "fill">("brush");
   const [sizesOpen, setSizesOpen] = useState(false);
+  const [colorsOpen, setColorsOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<{ owner: string; stroke: Stroke }[]>([]);
   const drawingRef = useRef(false);
@@ -1798,7 +1799,7 @@ function App() {
                     disabled={myVote !== null}
                     onClick={() => castVote(true)}
                   >
-                    👍
+                    <img src="/img/thumbsup.gif" alt={t("Like")} />
                   </button>
                   <button
                     type="button"
@@ -1806,7 +1807,7 @@ function App() {
                     disabled={myVote !== null}
                     onClick={() => castVote(false)}
                   >
-                    👎
+                    <img src="/img/thumbsdown.gif" alt={t("Dislike")} />
                   </button>
                 </div>
               )}
@@ -2083,6 +2084,10 @@ function App() {
             className="color-preview"
             title={t("Left-/Rightclick to choose a color!")}
             onClick={() => {
+              if (window.innerWidth <= 900) {
+                setColorsOpen((o) => !o);
+                return;
+              }
               setColorIdx(secondaryIdx);
               setSecondaryIdx(colorIdx);
             }}
@@ -2101,7 +2106,7 @@ function App() {
             </svg>
           </div>
           <div
-            className="colors"
+            className={`colors${colorsOpen ? " open" : ""}`}
             title={t("Left-/Rightclick to choose a color!")}
             onContextMenu={(e) => e.preventDefault()}
           >
@@ -2112,7 +2117,10 @@ function App() {
                   className={`color ${colorIdx === i ? "selected" : ""}`}
                   style={{ background: colorRgb(i) }}
                   title={COLOR_NAMES[i]}
-                  onClick={() => setColorIdx(i)}
+                  onClick={() => {
+                    setColorIdx(i);
+                    setColorsOpen(false);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setSecondaryIdx(i);
@@ -2127,7 +2135,10 @@ function App() {
                   className={`color ${colorIdx === i ? "selected" : ""}`}
                   style={{ background: colorRgb(i) }}
                   title={COLOR_NAMES[i]}
-                  onClick={() => setColorIdx(i)}
+                  onClick={() => {
+                    setColorIdx(i);
+                    setColorsOpen(false);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setSecondaryIdx(i);
