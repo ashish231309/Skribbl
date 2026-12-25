@@ -631,7 +631,10 @@ function App() {
     };
     // f29: private word delivery to the drawer (auto-pick path)
     const onWordAssigned = (data: { word?: string }) => {
-      if (data.word) setRevealedWord(data.word);
+      if (data.word) {
+        setRevealedWord(data.word);
+        setMyWord(data.word);
+      }
     };
     // feature14: authoritative score lists (guess_result + round_end) —
     // refresh every player row so the list doubles as a live leaderboard
@@ -664,6 +667,20 @@ function App() {
       setPhase("game_over");
       setWinners(data.winners);
       setTimeLeft(0);
+    };
+    // public rooms only: podium finished with < 2 players -> waiting lobby
+    const onRoomLobby = (data: { players: PlayerInfo[] }) => {
+      syncPlayers(data.players);
+      setPhase("lobby");
+      setStarted(false);
+      setWinners([]);
+      setDrawerId("");
+      drawerIdRef.current = "";
+      setMyWord("");
+      setRevealedWord("");
+      setWordLength(0);
+      setGuessedIds(new Set());
+      setRoundEndInfo(null);
     };
     // feature12: chat — server echoes every message to the whole room
     // (including the sender), and answers floods with chat_spam
@@ -770,6 +787,7 @@ function App() {
     socket.on("word_assigned", onWordAssigned);
     socket.on("round_end", onRoundEnd);
     socket.on("game_over", onGameOver);
+    socket.on("room_lobby", onRoomLobby);
     socket.on("draw_data", onData);
     socket.on("draw_undo", onUndo);
     socket.on("canvas_clear", onClear);
@@ -795,6 +813,7 @@ function App() {
       socket.off("word_assigned", onWordAssigned);
       socket.off("round_end", onRoundEnd);
       socket.off("game_over", onGameOver);
+      socket.off("room_lobby", onRoomLobby);
       socket.off("draw_data", onData);
       socket.off("draw_undo", onUndo);
       socket.off("canvas_clear", onClear);
@@ -2152,7 +2171,7 @@ function App() {
                             </div>
                           ))}
                         </div>
-                        {isHost ? (
+                        {!isPublic && isHost ? (
                           <button
                             type="button"
                             className="button-play"
@@ -2160,11 +2179,11 @@ function App() {
                           >
                             {t("Play again")}
                           </button>
-                        ) : (
+                        ) : !isPublic ? (
                           <div className="reason">
                             {t("Waiting for the host to start...")}
                           </div>
-                        )}
+                        ) : null}
                       </div>
                     )}
                     {phase === "word_select" &&

@@ -219,7 +219,9 @@ export class MessageHandler {
     this.rooms.set(id, room);
     this.membership.set(socket.id, id);
     socket.join(id);
-    this.io.to(id).emit("owner_changed", { playerName: player.name });
+    if (!room.isPublic) {
+      this.io.to(id).emit("owner_changed", { playerName: player.name });
+    }
     ack?.(this.ackFor(room, socket.id));
   }
 
@@ -262,6 +264,7 @@ export class MessageHandler {
       players: this.playerList(room),
     });
     ack?.(this.ackFor(room, socket.id));
+    if (room.isPublic) this.maybeAutoStart(room);
   }
 
   // Play!: join a random open public room, or create one (PDF "public room" feature).
@@ -398,7 +401,7 @@ export class MessageHandler {
         else this.broadcastVotekick(room);
       }
     }
-    if (wasHost) {
+    if (wasHost && !room.isPublic) {
       const host = room.host;
       if (host) {
         this.io.to(roomId).emit("owner_changed", { playerName: host.name });
@@ -703,6 +706,7 @@ export class MessageHandler {
 
   // start a fresh match in the room (host path after gates, auto-start path)
   private startGameInternal(room: Room): void {
+    if (room.players.size < 2) return;
     if (room.autoStartTimer) {
       clearTimeout(room.autoStartTimer);
       room.autoStartTimer = null;
@@ -1010,9 +1014,24 @@ export class MessageHandler {
       this.io.to(room.id).emit("game_over", {
         winners: standings.filter((p) => p.score === top),
       });
-      // public matches chain straight into the next game (no host, no button);
-      // the podium stays up ~10s first (original pacing)
-      this.maybeAutoStart(room, 10_000);
+      // public matches: the podium shows for ~10s, then either the next
+      // match starts (>= 2 players) or the room falls back to the waiting
+      // lobby — the podium must never stick on screen for a lone player
+      if (room.isPublic && !room.autoStartTimer) {
+        room.autoStartTimer = setTimeout(() => {
+          room.autoStartTimer = null;
+          if (this.rooms.get(room.id) !== room) return;
+          if (room.game !== game || game.phase !== "game_over") return;
+          if (room.players.size >= 2) {
+            this.startGameInternal(room);
+          } else {
+            room.game = null;
+            this.io.to(room.id).emit("room_lobby", {
+              players: this.playerList(room),
+            });
+          }
+        }, 10_000);
+      }
       return;
     }
     game.round += 1;

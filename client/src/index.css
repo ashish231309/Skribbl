@@ -1320,6 +1320,26 @@ select:disabled {
   width: 1ch;
   flex: 0 0 auto;
 }
+.game-word .hints .container .hint.uncover {
+  animation: hint_uncover 0.8s ease-in-out 1;
+}
+@keyframes hint_uncover {
+  0%,
+  100% {
+    color: #000;
+    transform: translateY(0);
+  }
+  10% {
+    color: #ffa844;
+    transform: scale(1.35) translateY(-8px);
+  }
+  25% {
+    transform: translateY(3px);
+  }
+  37% {
+    transform: translateY(0);
+  }
+}
 
 .game-word .hints .container .word-length {
   position: absolute;
