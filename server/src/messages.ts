@@ -133,6 +133,7 @@ export class MessageHandler {
     socket.on("draw_undo", () => this.handleDrawUndo(socket));
     socket.on("chat", (payload: ChatPayload) => this.handleChat(socket, payload));
     socket.on("guess", (payload: ChatPayload) => this.handleGuess(socket, payload));
+    socket.on("vote", (payload: { like?: unknown }) => this.handleVote(socket, payload));
     socket.on("disconnect", () => this.handleDisconnect(socket));
   }
 
@@ -831,6 +832,26 @@ export class MessageHandler {
       playerId: socket.id,
       playerName: player.name,
       text,
+    });
+  }
+
+  // vote: a guesser rates the drawing (thumbs up/down); one vote per player
+  // per round, announced to the room as a system chat line
+  private handleVote(socket: Socket, payload: { like?: unknown }): void {
+    const roomId = this.membership.get(socket.id);
+    if (!roomId) return;
+    const room = this.rooms.get(roomId);
+    const player = room?.getPlayer(socket.id);
+    const game = room?.game;
+    if (!room || !player || !game) return;
+    if (typeof payload?.like !== "boolean") return;
+    if (game.phase !== "drawing" || socket.id === game.drawerId) return;
+    if (game.votes.has(socket.id)) return;
+    game.votes.set(socket.id, payload.like);
+    this.io.to(roomId).emit("vote_cast", {
+      playerId: socket.id,
+      playerName: player.name,
+      like: payload.like,
     });
   }
 

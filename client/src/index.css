@@ -736,9 +736,10 @@ select:disabled {
 }
 
 .player-avatar {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
+  margin-right: -8px;
 }
 
 .pname {
@@ -813,6 +814,12 @@ select:disabled {
 .board.with-canvas {
   background: transparent;
   min-height: 0;
+}
+
+/* lobby board keeps the canvas shape */
+.board:not(.with-canvas) {
+  align-self: flex-start;
+  aspect-ratio: 4 / 3;
 }
 
 .board-placeholder {
@@ -1090,6 +1097,7 @@ select:disabled {
   aspect-ratio: 4 / 3;
   border-radius: var(--BORDER_RADIUS);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  border: 2px solid var(--COLOR_PANEL_BORDER);
   image-rendering: pixelated;
   cursor: crosshair;
   touch-action: none;
@@ -1495,11 +1503,17 @@ select:disabled {
 
 @media (max-width: 900px) {
   .shell {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "board board"
+      "players chat";
+    grid-template-rows: auto minmax(140px, 1fr);
     width: 100%;
   }
 
   .board {
+    grid-area: board;
     width: 100%;
   }
 
@@ -1507,22 +1521,52 @@ select:disabled {
     overflow-x: hidden;
   }
 
-  .players-panel,
+  .players-panel {
+    grid-area: players;
+    width: auto;
+    min-width: 0;
+  }
+
   .chat-panel {
-    width: 100%;
+    grid-area: chat;
+    width: auto;
+    min-width: 0;
   }
 
   .chat-log {
-    min-height: 70px;
+    min-height: 0;
     height: auto;
-    max-height: 50vh;
+    max-height: none;
   }
 
-  /* stacked layout: lists keep their natural height (bounded + scrollable)
-     instead of the desktop's fixed 32px row contribution */
   .players {
     height: auto;
-    max-height: 40vh;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  .chat-bubbles {
+    display: flex;
+  }
+
+  .game-clock {
+    left: calc(var(--UNIT) * 0.2);
+    top: calc(var(--UNIT) * -0.02);
+    width: calc(var(--UNIT) * 0.75);
+    height: calc(var(--UNIT) * 0.75);
+    font-size: 0.8em;
+  }
+
+  .game-clock .text {
+    line-height: 1;
+    padding-top: 5px;
+  }
+
+  .game-round {
+    font-size: 0.8em;
+    top: auto;
+    left: 0;
+    bottom: 0;
   }
 
   /* stacked layout: the toolbar spans the full width again */
@@ -1908,6 +1952,7 @@ select:disabled {
   display: flex;
   flex-direction: column;
   line-height: 1.15;
+  text-align: center;
 }
 
 .pinfo .pname {
@@ -1923,26 +1968,61 @@ select:disabled {
   font-weight: 700;
 }
 
-/* chat bubbles */
+/* chat bubbles (mobile layout only, like the original) */
 .chat-bubbles {
+  display: none;
   position: absolute;
-  left: 8px;
-  bottom: 8px;
-  z-index: 5;
-  display: flex;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
   flex-direction: column;
   gap: 4px;
-  max-width: 60%;
+  max-width: 75%;
   pointer-events: none;
 }
 
 .chat-bubbles p {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.95);
   color: #000;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 3px 10px;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  overflow-wrap: anywhere;
+}
+
+/* drawing rating */
+.likes {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  gap: 4px;
+}
+
+.likes button {
+  background: transparent;
+  font-size: 26px;
+  line-height: 1;
+  padding: 2px;
+  opacity: 0.5;
+  filter: grayscale(0.5);
+  transition:
+    transform 0.1s ease-in-out,
+    opacity 0.1s ease-in-out;
+}
+
+.likes button:hover:not(:disabled) {
+  opacity: 1;
+  filter: none;
+}
+
+.likes button.voted {
+  opacity: 1;
+  filter: none;
+  transform: scale(1.2);
 }
 
 /* chat input position */

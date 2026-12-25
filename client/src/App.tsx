@@ -357,6 +357,9 @@ function App() {
   };
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatInput, setChatInput] = useState("");
+  const [bubbles, setBubbles] = useState<ChatLine[]>([]);
+  const [myVote, setMyVote] = useState<boolean | null>(null);
+  const bubbleSeenRef = useRef<number | null>(null);
   const chatCountRef = useRef(0);
   const chatLogRef = useRef<HTMLDivElement>(null);
   const wasAtBottomRef = useRef(true);
@@ -372,6 +375,29 @@ function App() {
       return next.length > 100 ? next.slice(next.length - 100) : next;
     });
   };
+  // chat bubbles: each new line also pops onto the board for 2.5s
+  useEffect(() => {
+    if (bubbleSeenRef.current === null) {
+      bubbleSeenRef.current = chat.length ? chat[chat.length - 1].key : -1;
+      return;
+    }
+    const fresh = chat.filter((l) => l.key > (bubbleSeenRef.current as number));
+    if (!fresh.length) return;
+    bubbleSeenRef.current = chat[chat.length - 1].key;
+    if (!started || fresh.length > 3) return; // replayed history: no bubbles
+    const show =
+      chatBubbles === "0" ||
+      (chatBubbles === "1" && drawerIdRef.current !== socket.id);
+    if (!show) return;
+    for (const line of fresh) {
+      setBubbles((prev) => [...prev.slice(-9), line]);
+      setTimeout(
+        () => setBubbles((prev) => prev.filter((b) => b.key !== line.key)),
+        2500,
+      );
+    }
+  }, [chat, chatBubbles, started]);
+
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -459,6 +485,7 @@ function App() {
       drawTime: number;
     }) => {
       setPhase("word_select");
+      setMyVote(null);
       setDrawerId(data.drawerId);
       setWordOptions(data.wordOptions ?? []);
       setMyWord("");
@@ -601,6 +628,23 @@ function App() {
         system: true,
         color: "var(--COLOR_CHAT_TEXT_LEAVE)",
       });
+    const onVoteCast = (data: {
+      playerId: string;
+      playerName: string;
+      like: boolean;
+    }) =>
+      pushChat({
+        playerId: data.playerId,
+        playerName: data.playerName,
+        text: tAt(
+          data.like ? "$ liked the drawing!" : "$ disliked the drawing!",
+          data.playerName,
+        ),
+        system: true,
+        color: data.like
+          ? "var(--COLOR_CHAT_TEXT_GUESSED)"
+          : "var(--COLOR_CHAT_TEXT_LEAVE)",
+      });
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("player_joined", onJoined);
@@ -608,6 +652,7 @@ function App() {
     socket.on("player_ready", onPlayers);
     socket.on("chat_message", onChatMessage);
     socket.on("chat_spam", onChatSpam);
+    socket.on("vote_cast", onVoteCast);
     socket.on("guess_result", onGuessResult);
     socket.on("hint", onHint);
     socket.on("start_game", onStart);
@@ -627,6 +672,7 @@ function App() {
       socket.off("player_ready", onPlayers);
       socket.off("chat_message", onChatMessage);
       socket.off("chat_spam", onChatSpam);
+      socket.off("vote_cast", onVoteCast);
       socket.off("guess_result", onGuessResult);
       socket.off("hint", onHint);
       socket.off("start_game", onStart);
@@ -1150,6 +1196,11 @@ function App() {
 
   const undoStroke = () => socket.emit("draw_undo", {});
   const clearCanvas = () => socket.emit("canvas_clear", {});
+  const castVote = (like: boolean) => {
+    if (myVote !== null) return;
+    setMyVote(like);
+    socket.emit("vote", { like });
+  };
 
   if (!connected) {
     return (
@@ -1720,17 +1771,45 @@ function App() {
                 onLostPointerCapture={endDraw}
                 onContextMenu={(e) => e.preventDefault()}
               />
-              {(chatBubbles === "0" ||
-                (chatBubbles === "1" && phase !== "drawing")) &&
-                chat.length > 0 && (
-                  <div className="chat-bubbles">
-                    {chat.slice(-3).map((m) => (
-                      <p key={m.key}>
-                        {m.system ? m.text : `${m.playerName}: ${m.text}`}
-                      </p>
-                    ))}
-                  </div>
-                )}
+              {bubbles.length > 0 && (
+                <div className="chat-bubbles">
+                  {bubbles.map((m) => (
+                    <p
+                      key={m.key}
+                      style={m.color ? { color: m.color } : undefined}
+                    >
+                      {m.system ? (
+                        <b>{m.text}</b>
+                      ) : (
+                        <>
+                          <b>{m.playerName}: </b>
+                          <span>{m.text}</span>
+                        </>
+                      )}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {phase === "drawing" && !isDrawer && (
+                <div className="likes">
+                  <button
+                    type="button"
+                    className={myVote === true ? "voted" : ""}
+                    disabled={myVote !== null}
+                    onClick={() => castVote(true)}
+                  >
+                    👍
+                  </button>
+                  <button
+                    type="button"
+                    className={myVote === false ? "voted" : ""}
+                    disabled={myVote !== null}
+                    onClick={() => castVote(false)}
+                  >
+                    👎
+                  </button>
+                </div>
+              )}
               {(phase === "word_select" ||
                 phase === "round_end" ||
                 phase === "game_over") && (
@@ -1939,10 +2018,7 @@ function App() {
           className={`panel chat-panel${mobileChatLayout === "top" ? " input-top" : ""}`}
         >
           <div className="chat-log" ref={chatLogRef}>
-            {chat.length === 0 ? (
-              <p className="hint">{t("Guesses and chat will appear here.")}</p>
-            ) : (
-              chat.map((m) => (
+            {chat.map((m) => (
                 <p
                   key={m.key}
                   className={m.guessed ? "guessed" : ""}
@@ -1963,8 +2039,7 @@ function App() {
                     </>
                   )}
                 </p>
-              ))
-            )}
+              ))}
           </div>
           <form
             className="chat-form"

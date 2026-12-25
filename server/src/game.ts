@@ -9,6 +9,7 @@ export class Game {
   wordOptions: string[] = [];
   strokes: Stroke[] = [];
   guessedPlayers = new Set<string>();
+  votes = new Map<string, boolean>(); // drawing ratings this round
   roundEndAt = 0; // feature11: epoch ms when the draw timer expires
   // combination mode: per-word lengths for the guesser slot layout ("4 5")
   wordLengths: [number, number] | null = null;
@@ -30,6 +31,7 @@ export class Game {
     this.word = "";
     this.wordLengths = null;
     this.lastReason = undefined;
+    this.votes.clear();
     this.round = Math.max(1, this.round);
   }
 
@@ -69,6 +71,7 @@ export class Game {
     this.lastReason = undefined;
     this.strokes = [];
     this.guessedPlayers.clear();
+    this.votes.clear();
     this.stopTimer();
     this.clearHints();
   }
