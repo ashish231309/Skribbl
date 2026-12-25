@@ -2894,6 +2894,7 @@ select:disabled {
        phones with browser chrome) -- release it so the dvh lock fits */
     min-height: 0;
     overflow: hidden;
+    gap: var(--BORDER_GAP);
     grid-template-columns: calc(50% - var(--BORDER_GAP) / 2) calc(50% - var(--BORDER_GAP) / 2);
     grid-template-rows: var(--UNIT) min-content var(--UNIT) min-content minmax(0, 1fr);
     grid-template-areas:
@@ -3041,6 +3042,58 @@ select:disabled {
     margin-left: 0;
     margin-right: 0;
   }
+  /* mobile room polish (user screenshot review): in-flow clock and
+     round text instead of absolute corner overlaps, roomier word
+     area, gear sized to the bar, and distinct panel boxes so canvas,
+     players and chat read as separate areas on a phone screen */
+  .game-bar {
+    padding: 0 calc(var(--BORDER_GAP) * 2);
+    gap: calc(var(--BORDER_GAP) * 2);
+  }
+  .game .game-clock {
+    position: relative;
+    left: auto;
+    top: auto;
+    flex: 0 0 auto;
+    width: calc(var(--UNIT) * 0.8);
+    height: calc(var(--UNIT) * 0.8);
+  }
+  .game .game-round {
+    position: static;
+    font-size: 1.4em;
+    flex: 0 0 auto;
+  }
+  .game-word {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 1.5em;
+  }
+  .gear {
+    flex: 0 0 auto;
+    width: var(--UNIT);
+    height: var(--UNIT);
+  }
+  .gear img {
+    width: 58%;
+    height: 58%;
+  }
+  .game.in-room .board {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  .players-panel {
+    background: var(--COLOR_PANEL_BG);
+    border-radius: var(--BORDER_RADIUS);
+    padding: calc(var(--BORDER_GAP) * 2);
+    min-height: 0;
+  }
+  .chat-panel {
+    border-radius: var(--BORDER_RADIUS);
+    padding: calc(var(--BORDER_GAP) * 2);
+    min-height: 0;
+  }
+  .game-room-code {
+    padding: 2px 8px 3px;
+  }
   .modal-player-backdrop {
     font-size: 1.7vh;
   }
@@ -3076,12 +3129,43 @@ select:disabled {
   align-items: center;
   gap: 0.5em;
 }
+/* private-room code chip in the game bar: green box with a labelled
+   code inside (click copies the invite link). pointer-events:auto is
+   required -- .game-round is pointer-events:none */
 .game-room-code {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #53e237;
+  color: #07300a;
+  border-radius: var(--BORDER_RADIUS);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+  padding: 2px 10px 4px;
   cursor: pointer;
-  font-weight: 700;
+  line-height: 1.15;
+  user-select: none;
+}
+.game-room-code-label {
+  font-size: 0.62em;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.game-room-code-value {
+  font-size: 1em;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
 }
 .game-room-code:hover {
-  text-decoration: underline;
+  filter: brightness(1.07);
+}
+.game-room-code:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
 }
 .button-start.is-blocked {
   opacity: 0.55;

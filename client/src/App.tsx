@@ -1914,7 +1914,10 @@ function App() {
                 title={t("Room code")}
                 onClick={copyInvite}
               >
-                {roomId}
+                <span className="game-room-code-label">
+                  {copied ? t("Copied!") : t("Room code")}
+                </span>
+                <span className="game-room-code-value">{roomId}</span>
               </span>
             )}
           </div>
