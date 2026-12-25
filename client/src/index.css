@@ -189,6 +189,7 @@ select:disabled {
 
 .logo-big .avatar-container {
   margin-top: 10px;
+  width: min(94vw, 416px);
   height: 48px;
   display: flex;
   justify-content: center;
@@ -199,8 +200,11 @@ select:disabled {
 .logo-big .avatar-container .avatar {
   cursor: pointer;
   pointer-events: all;
-  width: 48px;
-  height: 48px;
+  flex: 1 1 0;
+  width: auto;
+  height: auto;
+  max-width: 48px;
+  aspect-ratio: 1;
 }
 
 .panels {
@@ -2188,5 +2192,20 @@ select:disabled {
   .toolbar .color-preview {
     width: 42px;
     height: 42px;
+  }
+}
+
+/* clock number stays centred inside the badge */
+@media (max-width: 900px) {
+  .game .game-clock .text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 4px;
+    font-size: 13px;
+    line-height: 1;
+    color: #000;
   }
 }
